@@ -125,6 +125,12 @@ const chatInput = document.getElementById('chatInput');
 const chatLogEl = document.getElementById('chatLog');
 let chatOpen = false;
 
+// 주인공 이름 정하기: 게임 속 대사와 페이지 왼쪽 위 제목에 함께 반영 (이름이 없으면 게임 제목 표시)
+function setHero(name) {
+  HERO = name || '카츠';
+  document.getElementById('heroTitle').textContent = name || '대관원으로';
+  document.getElementById('heroSub').textContent = name ? '흑수와 함께 대관원으로' : '흑수와 함께 군주가 되기까지';
+}
 /* ----- 메뉴 창 (계속하기, 소리, 처음 화면으로, 진행 초기화) ----- */
 const gameMenuEl = document.getElementById('gameMenu');
 const menuMainEl = document.getElementById('menuMain');
@@ -171,7 +177,7 @@ document.getElementById('mResetNo').addEventListener('click', () => {
 });
 document.getElementById('mResetYes').addEventListener('click', () => {
   try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* 저장소를 쓸 수 없어도 계속 */ }
-  save = defaultSave(); HERO = '카츠'; hasSave = false; stageSave = null;
+  save = defaultSave(); setHero(''); hasSave = false; stageSave = null;
   closeChat(); menu = null; world = null; nameForm.hidden = true;
   chatLogEl.textContent = '';
   state = 'title'; screenT = 0; titleMenu.sel = 0; titleMenu.confirmReset = false; titleMenu.resetDone = 240;
@@ -285,6 +291,7 @@ let save = defaultSave();
 function loadSave() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.team ? Object.assign(defaultSave(), s) : null; } catch (e) { return null; } }
 function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* 저장이 막혀 있어도 게임은 계속 */ } }
 let hasSave = !!loadSave();
+{ const s0 = loadSave(); if (s0 && s0.name) { HERO = s0.name; document.getElementById('heroTitle').textContent = s0.name; document.getElementById('heroSub').textContent = '흑수와 함께 대관원으로'; } }
 const hasItem = id => save.items.includes(id);
 
 /* ---------- 7. 상점 물건 ---------- */
@@ -2147,7 +2154,7 @@ nameForm.addEventListener('submit', e => {
   const v = nameInput.value.trim();
   const len = [...v].length;
   if (len < 1 || len > 6) { nameError.textContent = '이름은 1글자부터 6글자까지 쓸 수 있어요.'; return; }
-  save.name = v; HERO = v;
+  save.name = v; setHero(v);
   nameForm.hidden = true; nameInput.blur();
   writeSave(); hasSave = true;
   startIntro();
@@ -2159,7 +2166,7 @@ function continueGame() {
   const s = loadSave();
   if (!s) return newGame();
   save = s;
-  HERO = save.name || '카츠';
+  setHero(save.name);
   if (save.inHub) buildHub(); else startIntro();
 }
 function gameOver() { state = 'gameover'; screenT = 0; closeChat(); }
@@ -2206,7 +2213,7 @@ function titleOptions() {
 function resetProgress() {
   if (!titleMenu.confirmReset) { titleMenu.confirmReset = true; sfx.tick(); return; }
   try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* 저장소를 쓸 수 없어도 계속 */ }
-  save = defaultSave(); HERO = '카츠'; hasSave = false;
+  save = defaultSave(); setHero(''); hasSave = false;
   titleMenu.confirmReset = false; titleMenu.sel = 0; titleMenu.resetDone = 180;
   sfx.pick();
 }
@@ -2944,10 +2951,12 @@ function drawCurrency(x, y) {
 function drawHUD() {
   const K = katsu;
   text('{이름}', 5, 3, 7, '#ffd6d6');
-  px(25, 4, 52, 7, '#120c18'); px(26, 5, 50, 5, '#4a1a24');
+  ctx.font = `7px ${FONT}`;
+  const bx = Math.round(5 + ctx.measureText(HERO).width + 5);        // 이름 길이만큼 체력바를 오른쪽으로 비킴
+  px(bx - 1, 4, 52, 7, '#120c18'); px(bx, 5, 50, 5, '#4a1a24');
   const hw = Math.round(50 * K.hp / K.maxHp);
-  px(26, 5, hw, 5, '#e8484f'); px(26, 5, hw, 1, '#ff9a9a');
-  text(`${K.hp}/${K.maxHp}`, 80, 3, 7, '#fff');
+  px(bx, 5, hw, 5, '#e8484f'); px(bx, 5, hw, 1, '#ff9a9a');
+  text(`${K.hp}/${K.maxHp}`, bx + 54, 3, 7, '#fff');
   drawCurrency(5, 14);
   // 흑수 목록: 이름 첫 글자 + 체력바 (채팅 중에는 지금 명령도 표시)
   world.heuksu.forEach((h, i) => {
@@ -3167,7 +3176,7 @@ function loop(now) {
 }
 // 페이지가 새 버전으로 바뀌어도 저장된 진행 상황에서 이어서 시작
 function boot(data) {
-  if (data && data.save) { save = Object.assign(defaultSave(), data.save); HERO = save.name || '카츠'; if (save.inHub) buildHub(); else startIntro(); }
+  if (data && data.save) { save = Object.assign(defaultSave(), data.save); setHero(save.name); if (save.inHub) buildHub(); else startIntro(); }
   last = performance.now();
   requestAnimationFrame(loop);
 }
