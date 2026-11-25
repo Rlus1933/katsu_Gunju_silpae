@@ -140,7 +140,8 @@ function parseClause(text) {
   if (c.tag === 'flying' && !atk && !c.type && /(하늘|공중)/.test(text) && !/박쥐|날아|날짐승/.test(text)) { c.tag = null; if (!c.zone && !c.dir) c.dir = 'up'; }
 
   c.transform = WORDS.transform.test(text);
-  if (WORDS.carry.test(text)) c.act = 'carry';                                    // "묘, 나를 벽 너머로 데려다 줘"
+  if (world && world.ob && !world.ob.solved && world.ob.words.test(text)) c.act = 'task';   // 관문 ("축, 바위 부숴" 등)
+  else if (WORDS.carry.test(text)) c.act = 'carry';                                    // "묘, 나를 벽 너머로 데려다 줘"
   else if (WORDS.fetch.test(text) && !atk) c.act = 'fetch';                          // "보물 주워 와", "상자 열어 와"
   else if (/호위/.test(text) || ((WORDS.hold.test(text) || atk) && (WORDS.guardMe.test(text) || text.includes(HERO)))) c.act = 'guard';   // "나를 호위하며 싸워", "호위해"   // "나를 지켜", "(이름) 지켜"
   else if (WORDS.wait.test(text)) c.act = 'wait';
@@ -393,6 +394,18 @@ function executeCommand(text) {
       if (ok.length) { chatLog('안내', `${ok.map(h => HEUKSU[h.id].sign).join('·')} 흑수화! 10초 동안 공격력 ×1.5, 속도 ×1.3`, '#ffb04a'); sfx.boom(); applied = true; }
       if (c.act === 'transform') continue;
     }
+    if (c.act === 'task') {
+      // 관문: 정해진 흑수만 해결할 수 있음
+      const ob = world.ob, need = world.heuksu.find(h => h.id === ob.who);
+      if (c.who.length && !c.who.includes(ob.who)) { chatLog('안내', `${jo(ob.name, '은', '는')} ${heuksuName(ob.who)}만 해결할 수 있어요. ${ob.why} → "${ob.cmd}"`, '#ffe066'); continue; }
+      if (!need) { chatLog('안내', `${jo(ob.name, '을', '를')} 해결할 ${jo(heuksuName(ob.who), '이', '가')} 아직 동료가 아니에요.`, '#a89cb8'); continue; }
+      if (need.down > 0) { chatLog('안내', `${jo(heuksuName(ob.who), '이', '가')} 쓰러져 있어요. 일어난 뒤에 다시 명령하세요.`, '#a89cb8'); continue; }
+      giveOrder(need, { type: 'task', label: ob.act });
+      need.taskT = 0;
+      chatLog(heuksuName(ob.who), pick(['맡겨라.', '내가 하지.', '금방 끝낸다.']), HEUKSU[ob.who].accent);
+      applied = true;
+      continue;
+    }
     if (c.act === 'carry') {
       // 업어 넘기기: 묘만 할 수 있음
       const myo = world.heuksu.find(h => h.id === 'myo');
@@ -406,6 +419,7 @@ function executeCommand(text) {
       if (dir === 'back') dir = katsu.face > 0 ? 'left' : 'right';
       const tgt = carryTarget(dir === 'up' ? 'up' : dir === 'left' ? -1 : 1);
       if (!tgt) { chatLog(heuksuName('myo'), '...그쪽엔 내려설 데가 없어.', HEUKSU.myo.accent); continue; }
+      if (tgt.blocked) { chatLog(heuksuName('myo'), `...저건 내가 넘을 수 없어. ${jo(heuksuName(world.ob.who), '이', '가')} 필요해.`, HEUKSU.myo.accent); chatLog('관문', `${world.ob.why} → "${world.ob.cmd}"`, '#ffe066'); continue; }
       giveOrder(myo, { type: 'follow', label: ORDER_LABEL.follow });
       myo.order.cmd = false;
       startCarry(myo, tgt);

@@ -346,6 +346,8 @@ function buildStage(idx) {
   const map = makeMap(sizes[idx][0], sizes[idx][1]);
   void M;
   const info = S.build(map);
+  const OB = OBSTACLES[idx];
+  if (OB) OB.blocks.forEach(b => map.fill(b[0], b[1], b[2], b[3], 1));   // 관문이 길을 막음
   world = {
     kind: 'stage', idx, map, theme: THEMES[S.theme], stage: S, info,
     enemies: [], heuksu: [], projs: [], parts: [], texts: [], pickups: [], chests: [], clones: [],
@@ -379,6 +381,7 @@ function buildStage(idx) {
   world.cam.y = clamp(cyOf(katsu) - H / 2, 0, map.h * T - H);
   world.mini = makeMinimap();
   world.nav = buildNav(map);
+  world.ob = OB ? Object.assign({}, OB, { solved: false }) : null;
   banner(`ROUND ${idx + 1} · ${S.name}`);
 }
 
@@ -520,7 +523,7 @@ function hurtHeuksu(h, dmg, dir) {
 // 묘가 주인공을 업고 벽을 뛰어넘을 곳 찾기 (dir: -1 왼쪽, 1 오른쪽, 'up' 위층)
 function carryTarget(dir) {
   const K = katsu, kx = Math.floor(cxOf(K) / T), ky = Math.floor((K.y + K.h - 0.5) / T);
-  if (dir === 'up') { const s = findStandAbove(cxOf(K), K.y + K.h); return s ? { x: s.x, y: s.y } : null; }
+  if (dir === 'up') { const s = findStandAbove(cxOf(K), K.y + K.h); return s ? (crossesObstacle(cxOf(K), K.y + K.h, s.x, s.y) ? { blocked: true } : { x: s.x, y: s.y }) : null; }
   // 앞쪽 26칸 안에 몸을 막는 벽이 있으면 그 너머부터, 없으면 8칸 앞부터 내려설 곳을 찾음
   let start = 8;
   for (let d = 1; d <= 26; d++) {
@@ -532,7 +535,10 @@ function carryTarget(dir) {
     const tx = kx + dir * d;
     if (tx <= 0 || tx >= world.map.w - 1) break;
     if (tileAt(tx, ky) === 1 || tileAt(tx, ky - 1) === 1) continue;                     // 아직 벽 속 (두꺼운 벽)
-    for (const dy of [0, -1, 1, -2, 2, -3, 3, 4, 5, 6]) if (navStand(tx, ky + dy) && navStand(tx + dir, ky + dy)) return { x: (tx + dir) * T + T / 2, y: (ky + dy + 1) * T };
+    for (const dy of [0, -1, 1, -2, 2, -3, 3, 4, 5, 6]) if (navStand(tx, ky + dy) && navStand(tx + dir, ky + dy)) {
+      const t = { x: (tx + dir) * T + T / 2, y: (ky + dy + 1) * T };
+      return crossesObstacle(cxOf(K), K.y + K.h, t.x, t.y) ? { blocked: true } : t;
+    }
   }
   return null;
 }
@@ -846,6 +852,8 @@ function updateHeuksu(h) {
     return;
   }
 
+  // 관문 해결 명령을 받았으면 그 일만 함
+  if (h.order.type === 'task') { doTask(h); h.vy = Math.min(h.vy + GRAVITY, 6); moveBody(h, h.dropT > 0); return; }
   // 명령에 따라 상대할 적(tgt)과 돌아갈 자리(home) 정하기
   const o = h.order;
   const K = katsu;
@@ -1045,6 +1053,199 @@ function engage(h, e) {
   }
 }
 function poison(e, h) { e.poisonT = 240; e.poisonDmg = Math.max(1, Math.round(h.st.dmg * 0.6)); e.poisonBy = h; }
+
+/* ---------- 관문: 특정 흑수만 해결할 수 있는 장애물 ---------- */
+const obPx = b => ({ x: b[0] * T, y: b[1] * T, w: b[2] * T, h: b[3] * T });
+// 흑수가 관문 자리에 가서 일을 함 (일하는 동안 60프레임 연출 후 해결)
+function doTask(h) {
+  const ob = world.ob;
+  if (!ob || ob.solved) { h.order = { type: 'follow', label: ORDER_LABEL.follow }; return; }
+  const sx = ob.spot[0] * T + T / 2, sy = (ob.spot[1] + 1) * T;
+  if (h.taskT > 0) {
+    h.taskT--;
+    taskEffect(h, ob, 1 - h.taskT / 60);
+    h.vx *= 0.7;
+    if (h.taskT === 0) solveObstacle(h);
+    return;
+  }
+  moveTo(h, sx, sy, 3);
+  if (h.onGround && Math.abs(cxOf(h) - sx) < 7 && Math.abs(h.y + h.h - sy) < 6) {
+    h.taskT = 60;
+    const b = obPx(ob.blocks[0]);
+    h.face = Math.sign(b.x + b.w / 2 - cxOf(h)) || h.face;
+    say(h, pick(['맡겨라.', '금방이다.', '비켜 봐.']));
+  }
+}
+// 관문을 해결하는 동안의 연출 (p: 0 → 1)
+function taskEffect(h, ob, p) {
+  const b = obPx(ob.blocks[0]);
+  const bx = h.face > 0 ? b.x : b.x + b.w, by = clamp(cyOf(h), b.y + 4, b.y + b.h - 4);
+  const fire = c => world.parts.push({ x: cxOf(h) + h.face * 6, y: cyOf(h) - 2, vx: (bx - cxOf(h)) / 18 + rand(-0.3, 0.3), vy: rand(-0.6, 0.4), life: 18, max: 18, color: pick(c), size: 2, grav: 0 });
+  switch (ob.kind) {
+    case 'vines': case 'wooddoor':      // 불로 태우기 (진의 숨결, 유의 혈염도)
+      if (ob.kind === 'wooddoor') h.burnT = 300;
+      if (tick % 2 === 0) fire(['#ff5a4a', '#ffb04a', '#ffe066']);
+      if (tick % 6 === 0) burst(bx, by + rand(-20, 20), '#ffb04a', 3, 1);
+      break;
+    case 'barrier':                     // 여의주로 결계 깨기
+      if (tick % 2 === 0) fire(['#bfe2f2', '#7fb4d2', '#ffffff']);
+      break;
+    case 'rock': case 'barricade': case 'irongate': case 'rubble':   // 부수기: 여러 번 들이받음
+      if (h.taskT % 14 === 0) { h.vx = h.face * 3.2; world.shake = 3; burst(bx, by, ob.kind === 'rubble' ? '#9a8a7a' : ob.kind === 'irongate' ? '#8d8f98' : '#a89a88', 8, 2); sfx.hit(); h.atkFx = 10; }
+      break;
+    case 'branches': case 'bargate':    // 높이(멀리) 뛰어올라 레버·빗장 풀기
+      h.liftY = Math.sin(p * Math.PI) * (ob.kind === 'branches' ? 82 : 56);
+      if (ob.kind === 'bargate') h.liftX = Math.sin(p * Math.PI) * 30 * h.face;
+      if (p > 0.5) ob.pulled = true;
+      break;
+    case 'grate': case 'hatch':         // 좁은 틈·쇠창살 사이로 스며들었다가 나옴
+      h.fade = p < 0.25 ? 1 - p * 4 : p > 0.8 ? (p - 0.8) * 5 : 0;
+      break;
+    case 'lockgate':                    // 냄새를 맡으며 잔해를 파헤침
+      if (tick % 5 === 0) world.parts.push({ x: cxOf(h) + h.face * 5, y: h.y + h.h - 2, vx: rand(-0.8, 0.8), vy: rand(-1.4, -0.4), life: 20, max: 20, color: '#8a7a62', size: 1, grav: 0.1 });
+      h.liftY = Math.abs(Math.sin(p * Math.PI * 6)) * 2;
+      break;
+    case 'hedge':                       // 봉을 위로 늘여 종을 침
+      h.staff = { ux: 0, uy: -1, len: Math.min(1, p * 2) * 64, t: 2 };
+      if (p > 0.5) ob.ring = true;
+      break;
+  }
+}
+function solveObstacle(h) {
+  const ob = world.ob;
+  if (!ob || ob.solved) return;
+  ob.solved = true;
+  for (const b of ob.blocks) {
+    world.map.fill(b[0], b[1], b[2], b[3], 0);
+    const r = obPx(b);
+    burst(r.x + r.w / 2, r.y + r.h / 2, ob.kind === 'barrier' ? '#bfe2f2' : ob.kind === 'vines' || ob.kind === 'hedge' ? '#5f9a4a' : '#a89a88', 30, 2.6);
+  }
+  world.nav = buildNav(world.map);
+  world.mini = makeMinimap();
+  world.heuksu.forEach(m => { m.path = null; m.wp = null; });
+  world.shake = 8; sfx.boom();
+  h.liftY = 0; h.liftX = 0; h.fade = 1; h.staff = null;
+  h.order = { type: h.id === 'sul' ? 'guard' : 'follow', label: ORDER_LABEL[h.id === 'sul' ? 'guard' : 'follow'] };
+  banner(ob.done);
+  chatLog('관문', ob.done + ' 길이 열렸어요.', '#ffe066');
+  say(h, '열었다.');
+}
+// 관문 그리기 (길을 막는 칸 위에 덧그림) + 이어진 장치 + 도움말 표지판
+function drawObstacle() {
+  const ob = world.ob;
+  if (!ob) return;
+  const A = HEUKSU[ob.who].accent;
+  if (!ob.solved) for (const b of ob.blocks) {
+    const r = obPx(b);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
+    switch (ob.kind) {
+      case 'vines':
+        px(r.x, r.y, r.w, r.h, '#1f3a22');
+        for (let y = r.y; y < r.y + r.h; y += 5) { vCurve('#3d6a34', 1.4, r.x, y, r.x + r.w / 2 + Math.sin(y) * 3, y + 3, r.x + r.w, y + 1); vCircle('#5f9a4a', r.x + ((y * 7) % r.w), y + 2, 1.4); }
+        break;
+      case 'lockgate': case 'wooddoor': case 'bargate':
+        px(r.x, r.y, r.w, r.h, '#5a4030');
+        for (let x = r.x; x < r.x + r.w; x += 4) px(x, r.y, 1, r.h, '#3e2c20');
+        for (let y = r.y + 6; y < r.y + r.h; y += 18) px(r.x, y, r.w, 2, '#6e6a70');
+        if (ob.kind === 'lockgate') { vRound('#b8963a', r.x + 2, r.y + r.h - 22, r.w - 4, 9, 2); vCircle('#3e2c20', r.x + r.w / 2, r.y + r.h - 18, 1.3); }
+        if (ob.kind === 'bargate') px(r.x - 2, r.y + r.h / 2, r.w + 4, 3, '#8a6a3a');
+        break;
+      case 'rock': case 'rubble': {
+        px(r.x, r.y, r.w, r.h, '#3e3a40');
+        for (let y = r.y; y < r.y + r.h; y += 10) for (let x = r.x - 6; x < r.x + r.w; x += 10) vRound(ob.kind === 'rubble' ? '#6e6258' : '#6a6670', x + ((y / 10) % 2) * 5, y, 11, 10, 4);
+        for (let y = r.y + 4; y < r.y + r.h; y += 14) vLine('#2a262c', 0.6, [r.x + 2, y, r.x + r.w / 2, y + 4, r.x + r.w - 2, y + 2]);
+        if (ob.kind === 'rubble') { ctx.beginPath(); ctx.arc(r.x + r.w / 2, r.y + r.h - 12, 7, 0, Math.PI * 2); ctx.strokeStyle = '#5a4030'; ctx.lineWidth = 1.5; ctx.stroke(); }
+        break;
+      }
+      case 'branches':
+        px(r.x, r.y, r.w, r.h, '#3a2c1c');
+        for (let x = r.x; x < r.x + r.w; x += 7) vLine('#5a4430', 1.2, [x, r.y + 1, x + 5, r.y + 6]);
+        break;
+      case 'grate': case 'hatch':
+        px(r.x, r.y, r.w, r.h, 'rgba(20,18,24,0.6)');
+        for (let x = r.x + 1; x < r.x + r.w; x += 3) px(x, r.y, 1.2, r.h, '#7a7e88');
+        px(r.x, r.y + 1, r.w, 1.5, '#9a9ea8');
+        break;
+      case 'barricade':
+        px(r.x, r.y, r.w, r.h, '#4a3624');
+        for (let y = r.y; y < r.y + r.h; y += 8) { vLine('#6e5034', 2, [r.x - 2, y, r.x + r.w + 2, y + 5]); vPath('#c8b89a', () => { ctx.moveTo(r.x + r.w, y + 2); ctx.lineTo(r.x + r.w + 4, y + 4); ctx.lineTo(r.x + r.w, y + 5); ctx.closePath(); }); }
+        break;
+      case 'irongate':
+        px(r.x, r.y, r.w, r.h, '#2a2830');
+        for (let x = r.x + 2; x < r.x + r.w; x += 4) px(x, r.y, 2, r.h, '#5a5e68');
+        for (let y = r.y + 4; y < r.y + r.h; y += 12) { px(r.x, y, r.w, 2, '#6e727c'); vCircle('#9a9ea8', r.x + r.w / 2, y + 1, 1); }
+        break;
+      case 'hedge':
+        px(r.x, r.y, r.w, r.h, '#1e3a1e');
+        for (let x = r.x; x < r.x + r.w; x += 4) { vCircle('#2e5a2a', x + 2, r.y + 4, 3); vLine('#c8c0a0', 0.4, [x, r.y + 2, x + 1.5, r.y + 0.5]); }
+        break;
+      case 'barrier': {
+        const a = 0.35 + Math.sin(tick * 0.08) * 0.12;
+        px(r.x, r.y, r.w, r.h, `rgba(127,180,210,${a})`);
+        for (let y = r.y + (tick % 16); y < r.y + r.h; y += 16) vLine('rgba(220,240,250,0.6)', 0.6, [r.x + 2, y, r.x + r.w - 2, y + 4]);
+        break;
+      }
+    }
+    ctx.restore();
+  }
+  // 이어진 장치들
+  if (ob.prop) {
+    const px0 = ob.prop[0] * T + T / 2, py0 = (ob.prop[1] + 1) * T;
+    if (ob.kind === 'branches') {           // 높은 레버
+      vRound('#3a3a42', px0 - 4, py0 - 10, 8, 10, 1.5);
+      const ang = ob.pulled || ob.solved ? 0.9 : -0.9;
+      vLine('#8a6a3a', 1.2, [px0, py0 - 5, px0 + Math.sin(ang) * 8, py0 - 5 - Math.cos(ang) * 8]);
+      vCircle('#c8402e', px0 + Math.sin(ang) * 8, py0 - 5 - Math.cos(ang) * 8, 1.6);
+    } else if (ob.kind === 'grate') {       // 좁은 틈
+      vPath('#08060a', () => { ctx.moveTo(px0 + 2, py0 - 26); ctx.lineTo(px0 + 4, py0 - 14); ctx.lineTo(px0 + 2, py0 - 6); ctx.lineTo(px0 + 4, py0); ctx.lineTo(px0 + 1, py0); ctx.lineTo(px0 - 1, py0 - 12); ctx.closePath(); });
+    } else if (ob.kind === 'lockgate' && !ob.solved) {   // 열쇠가 묻힌 잔해
+      for (let i = 0; i < 6; i++) vRound(['#6e6258', '#5a4030', '#7a7068'][i % 3], px0 - 10 + i * 3.4, py0 - 5 - (i % 2) * 3, 6, 5, 1.5);
+      if (tick % 70 < 8) vCircle('#ffe066', px0 + 2, py0 - 7, 0.8);
+    } else if (ob.kind === 'hatch' && !ob.solved) {      // 감방 속 열쇠
+      vLine('#d8b84a', 0.8, [px0 - 2, py0 - 3, px0 + 2, py0 - 3]); vCircle('#d8b84a', px0 - 3, py0 - 3, 1.2);
+    } else if (ob.kind === 'hedge') {       // 높이 매달린 종
+      vLine('#6a5a4a', 0.5, [px0, py0 - 34, px0, py0 - 22]);
+      const sw = ob.ring && !ob.solved ? Math.sin(tick * 0.6) * 0.4 : ob.ring ? Math.sin(tick * 0.2) * 0.15 : 0;
+      ctx.save(); ctx.translate(px0, py0 - 22); ctx.rotate(sw);
+      vPath('#c9a54a', () => { ctx.moveTo(0, 0); ctx.quadraticCurveTo(5, 0.5, 5.5, 8); ctx.lineTo(-5.5, 8); ctx.quadraticCurveTo(-5, 0.5, 0, 0); });
+      vCircle('#8a6a2a', 0, 9, 1.2);
+      ctx.restore();
+    }
+  }
+  // 도움말 표지판 ("?"): 해결 전에는 흑수 색으로 빛남
+  if (!ob.solved) {
+    const sx = ob.sign[0] * T + T / 2, sy = (ob.sign[1] + 1) * T, bob = Math.sin(tick * 0.1) * 1;
+    px(sx - 0.5, sy - 12, 1.5, 12, '#5a4030');
+    vRound('#d8c9a8', sx - 6, sy - 21 + bob, 12, 10, 2);
+    ctx.save(); ctx.shadowColor = A; ctx.shadowBlur = 4; text('?', sx, sy - 21 + bob, 9, '#5a3a20', 'center', false); ctx.restore();
+    if (chatOpen) { const r = obPx(ob.blocks[0]); text(`${HEUKSU[ob.who].sign}: ${ob.act}`, r.x + r.w / 2, Math.max(r.y, world.cam.y + 30) - 10, 7, A, 'center'); }
+  }
+}
+// 주인공이 관문이나 표지판 가까이 있으면 화면 아래에 도움말
+function drawObstacleHelp() {
+  const ob = world.ob;
+  if (!ob || ob.solved) return;
+  const K = katsu, sx = ob.sign[0] * T + T / 2, sy = (ob.sign[1] + 1) * T;
+  const b = obPx(ob.blocks[0]);
+  const near = Math.hypot(cxOf(K) - sx, cyOf(K) - sy) < 90 || (Math.abs(cxOf(K) - (b.x + b.w / 2)) < 70 && cyOf(K) > b.y - 20 && cyOf(K) < b.y + b.h + 30);
+  if (!near) return;
+  if (!ob.tipped) { ob.tipped = true; chatLog('관문', `${ob.name}: ${ob.why} 엔터 → "${ob.cmd}"`, '#ffe066'); }
+  const A = HEUKSU[ob.who].accent;
+  const by = world.banner ? 66 : 40;                     // 화면 위쪽 가운데 (채팅 기록과 겹치지 않게)
+  frame(66, by, 188, 26, 'rgba(20,14,30,0.92)', A);
+  text(`${ob.name} · ${jo(heuksuName(ob.who), '이', '가')} 필요해요`, W / 2, by + 3, 7, A, 'center', false);
+  text(`엔터 → "${ob.cmd}"`, W / 2, by + 14, 7.5, '#ffe8a0', 'center', false);
+}
+// 묘의 업어 넘기기가 관문을 건너뛰지 못하게: 두 지점 사이에 아직 안 풀린 관문이 있는지
+function crossesObstacle(x0, y0, x1, y1) {
+  const ob = world.ob;
+  if (!ob || ob.solved) return false;
+  return ob.blocks.some(b => {
+    const r = obPx(b);
+    return Math.max(x0, x1) > r.x && Math.min(x0, x1) < r.x + r.w && Math.max(y0, y1) + 4 > r.y && Math.min(y0, y1) - 80 < r.y + r.h;
+  });
+}
 
 /* ---------- 16. 적 AI ---------- */
 function updateEnemy(e) {
@@ -1910,7 +2111,7 @@ function handleTap(lx, ly) {
   if (state === 'title') {
     const opts = titleOptions();
     const i = Math.floor((ly - 112) / 16);
-    if (i >= 0 && i < opts.length && lx > W / 2 - 60 && lx < W / 2 + 60) { titleMenu.sel = i; opts[i].act(); }
+    if (i >= 0 && i < opts.length && lx > W / 2 - 70 && lx < W / 2 + 70) { if (titleMenu.sel !== i) titleMenu.confirmReset = false; titleMenu.sel = i; opts[i].act(); }
     return;
   }
   if (state === 'intro' && screenT > 20) return startStage(save.stage);
@@ -1936,7 +2137,16 @@ function titleOptions() {
   const o = [];
   if (hasSave) o.push({ label: '이어하기', act: continueGame });
   o.push({ label: '새로 시작', act: newGame });
+  // 진행 초기화: 실수로 지우지 않게 두 번 눌러야 지워짐
+  if (hasSave) o.push({ label: titleMenu.confirmReset ? '한 번 더 누르면 모두 지워져요' : '진행 초기화', danger: true, act: resetProgress });
   return o;
+}
+function resetProgress() {
+  if (!titleMenu.confirmReset) { titleMenu.confirmReset = true; sfx.tick(); return; }
+  try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* 저장소를 쓸 수 없어도 계속 */ }
+  save = defaultSave(); HERO = '카츠'; hasSave = false;
+  titleMenu.confirmReset = false; titleMenu.sel = 0; titleMenu.resetDone = 180;
+  sfx.pick();
 }
 
 /* ---------- 23. 매 프레임 계산 ---------- */
@@ -1948,8 +2158,9 @@ function update() {
   switch (state) {
     case 'title': {
       const opts = titleOptions();
-      if (input.pressed('up')) titleMenu.sel = (titleMenu.sel + opts.length - 1) % opts.length;
-      if (input.pressed('down')) titleMenu.sel = (titleMenu.sel + 1) % opts.length;
+      if (input.pressed('up')) { titleMenu.sel = (titleMenu.sel + opts.length - 1) % opts.length; titleMenu.confirmReset = false; }
+      if (input.pressed('down')) { titleMenu.sel = (titleMenu.sel + 1) % opts.length; titleMenu.confirmReset = false; }
+      if (titleMenu.resetDone > 0) titleMenu.resetDone--;
       titleMenu.sel = clamp(titleMenu.sel, 0, opts.length - 1);
       if (input.pressed('ok') && screenT > 10) opts[titleMenu.sel].act();
       return;
@@ -2573,6 +2784,7 @@ function drawWorldScene() {
   // 숲의 거대한 나무 기둥 (배경)
   if (th.trunk) { px(26 * T, 8 * T, 12 * T, 78 * T, '#2a2418'); for (let y = 10; y < 86; y += 5) px(28 * T + (y % 3) * 8, y * T, 3, 10, '#3a3020'); }
   drawTiles();
+  if (world.kind === 'stage') drawObstacle();
   // 구역 표시 (채팅 중이거나 굴 번호)
   if (world.kind === 'stage') {
     if (chatOpen) for (const z of world.zones) {
@@ -2629,7 +2841,9 @@ function drawWorldScene() {
   world.heuksu.forEach(h => {
     // 흑수화 중: 몸 주위에 색 기운이 일렁임
     if (h.transT > 0 && h.down <= 0) { ctx.globalAlpha = 0.5; for (let i = 0; i < 6; i++) { const a = tick * 0.15 + i * 1.05; px(cxOf(h) + Math.cos(a) * (h.w / 2 + 3), cyOf(h) + Math.sin(a) * (h.h / 2 + 3), 1, 2, HEUKSU[h.id].accent); } ctx.globalAlpha = 1; }
-    drawHeuksu(h);
+    if (h.fade !== undefined && h.fade < 1) ctx.globalAlpha = Math.max(0.05, h.fade);
+    drawHeuksu(h, h.x + (h.liftX || 0), h.y - (h.liftY || 0));
+    ctx.globalAlpha = 1;
     // 사의 뱀 팔, 신의 늘어나는 봉
     if (h.lashes) { h.lashes.forEach(l => { const n = 8; for (let i = 1; i <= n; i++) px(cxOf(h) + (l.x - cxOf(h)) * i / n, cyOf(h) + (l.y - cyOf(h)) * i / n + Math.sin(i + tick * 0.5) * 1.5, 2, 2, HEUKSU.sa.accent); l.t--; }); h.lashes = h.lashes.filter(l => l.t > 0); if (!h.lashes.length) h.lashes = null; }
     if (h.staff) { for (let r = 4; r < h.staff.len; r += 1) px(cxOf(h) + h.staff.ux * r, cyOf(h) + h.staff.uy * r, 1, 1, r % 12 < 2 ? '#ffd84a' : '#a05a2a'); if (--h.staff.t <= 0) h.staff = null; }
@@ -2686,8 +2900,9 @@ function drawHUD() {
   text(goalText(), W - 5, 13, 6.5, '#ffe8a0', 'right');
   drawMinimap();
   if (world.banner) { ctx.globalAlpha = clamp(world.banner.t / 30, 0, 1); text(world.banner.text, W / 2, 52, 10, '#fff', 'center'); ctx.globalAlpha = 1; }
+  drawObstacleHelp();
   if (chatOpen) text('명령 중 · 시간이 느려져요', W / 2, 40, 7, '#9ad8ff', 'center');
-  else if (world.time < 600 && world.idx === 0) text('엔터: 명령하기', W / 2, 40, 7, '#9ad8ff', 'center');
+  else if (world.time < 600 && world.idx === 0 && !(world.ob && world.ob.tipped && !world.ob.solved)) text('엔터: 명령하기', W / 2, 30, 7, '#9ad8ff', 'center');
 }
 function drawMinimap() {
   const m = world.map;
@@ -2790,9 +3005,10 @@ function drawTitle() {
   const opts = titleOptions();
   opts.forEach((o, i) => {
     const y = 112 + i * 16, sel = i === titleMenu.sel;
-    if (sel) px(W / 2 - 60, y - 2, 120, 14, '#3a2a4e');
-    text(o.label, W / 2, y, 9, sel ? '#ffe8a0' : '#ffffff', 'center');
+    if (sel) px(W / 2 - 70, y - 2, 140, 14, o.danger ? '#4e2a34' : '#3a2a4e');
+    text(o.label, W / 2, y, o.danger ? 8 : 9, o.danger ? (sel ? '#ffb0b0' : '#c88a8a') : sel ? '#ffe8a0' : '#ffffff', 'center');
   });
+  if (titleMenu.resetDone > 0) text('진행 상황을 모두 지웠어요. "새로 시작"으로 처음부터 할 수 있어요.', W / 2, 100, 7, '#9ad8ff', 'center');
   text('↑↓ 고르기 · 스페이스/엔터 시작 · 화면 터치', W / 2, 166, 6.5, '#a89cb8', 'center');
   text('v0.2', 5, 3, 6.5, '#6a5c80');
 }
@@ -2809,6 +3025,8 @@ function drawIntro() {
   text('전술', 30, y, 8, '#9ad8ff'); y += 12;
   wrapText(S.tactic, 260, 7).forEach(l => { text(l, 30, y, 7, '#ffffff'); y += 10; });
   y += 4;
+  const OBi = OBSTACLES[save.stage];
+  if (OBi) { text(`관문: ${OBi.name}`, 30, y, 8, HEUKSU[OBi.who].accent); text(`${OBi.why} → "${OBi.cmd}"`, 30, y + 11, 6.5, '#e8e0f0'); y += 26; }
   text('명령 예시', 30, y, 8, '#9ad8ff'); y += 12;
   wrapText(S.hint, 260, 7).forEach(l => { text(l, 30, y, 7, '#e8e0f0'); y += 10; });
   text(`흑수 ${save.team.length}명 · 재갈 ${save.gag}개 · 흑수환 ${save.hwan}개`, W / 2, 152, 7, '#c8bcd8', 'center');
