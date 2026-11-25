@@ -1849,14 +1849,6 @@ function drawHeuksu(h, ox, oy) {
     case 'hae':  vLine(HK.wood, 0.7, [hx + 0.5, top + 1, hx + 0.5, 0]); for (let k = 0; k < 4; k++) vLine(HK.metal, 0.35, [hx - 0.6 + k * 0.8, top + 1, hx - 0.6 + k * 0.8, top - 0.6]); break;
   }
 
-  // 진 주변을 천천히 떠도는 하늘빛 알갱이
-  if (id === 'jin') for (let k = 0; k < 4; k++) {
-    const ph = (tick * 0.01 + k * 0.25) % 1;
-    const ax = Math.sin(k * 2.1 + tick * 0.02) * (w / 2 + 3), ay = top + hh - ph * (hh + 8);
-    ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.7;
-    vCircle('#bfe2f2', ax, ay, 0.35);
-    ctx.globalAlpha = 1;
-  }
   // 맞았을 때 하얗게 번쩍임
   if (h.hurtT > 0) { ctx.globalAlpha = 0.6; vRound('#ffffff', L, top, w, hh, 1.6); ctx.globalAlpha = 1; }
   // 공격 궤적
