@@ -40,11 +40,13 @@ function tri(x, y, w, h, c) {
   for (let r = 0; r < h; r++) { const rw = Math.max(2, Math.round((r + 1) / h * w)); ctx.fillRect(Math.round(x + (w - rw) / 2), Math.round(y + r), rw, 1); }
 }
 function text(str, x, y, size = 8, color = '#fff', align = 'left', outline = '#120c18') {
+  str = fmt(str);
   ctx.font = `${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'top';
   if (outline) { ctx.lineWidth = size * 0.16; ctx.lineJoin = 'round'; ctx.strokeStyle = outline; ctx.strokeText(str, x, y); }
   ctx.fillStyle = color; ctx.fillText(str, x, y);
 }
 function wrapText(str, maxW, size) {
+  str = fmt(str);
   ctx.font = `${size}px ${FONT}`;
   const lines = []; let line = '';
   for (const word of str.split(' ')) {
@@ -124,7 +126,7 @@ const chatLogEl = document.getElementById('chatLog');
 let chatOpen = false;
 
 window.addEventListener('keydown', e => {
-  if (document.activeElement === chatInput) return;      // 채팅 입력 중에는 게임 조작 안 함
+  if (document.activeElement && document.activeElement.tagName === 'INPUT') return;   // 채팅·이름 입력 중에는 게임 조작 안 함
   const acts = KEYMAP[e.code];
   if (!acts) return;
   e.preventDefault();
@@ -193,6 +195,7 @@ function updateGagLabel() { document.getElementById('gagLeft').textContent = `�
 
 // 채팅 기록에 한 줄 추가
 function chatLog(who, msg, color = '#fff') {
+  who = fmt(who); msg = fmt(msg);
   const row = document.createElement('div');
   row.className = 'line';
   const b = document.createElement('b');
@@ -211,7 +214,7 @@ function chatLog(who, msg, color = '#fff') {
 const SAVE_KEY = 'katsu-save-v2';
 function defaultSave() {
   return {
-    stage: 0, inHub: false, rank: 0, gag: 12, hwan: 4,
+    name: '', stage: 0, inHub: false, rank: 0, gag: 12, hwan: 4,
     team: ['jin'], lv: { jin: { hp: 0, atk: 0, spd: 0 } }, equip: {}, items: [], gifts: {}, keepsakes: [],
     jin: { aff: 10, revealed: false }, kills: 0, time: 0, wins: 0,
   };
@@ -224,12 +227,12 @@ const hasItem = id => save.items.includes(id);
 
 /* ---------- 7. 상점 물건 ---------- */
 const SHOP_ITEMS = [
-  { id: 'coat',   kind: 'katsu',  name: '낡은 외투',       desc: '카츠 최대 체력 +4', price: 12 },
-  { id: 'sandal', kind: 'katsu',  name: '가벼운 짚신',     desc: '카츠 이동 속도 +12%', price: 10 },
+  { id: 'coat',   kind: 'katsu',  name: '낡은 외투',       desc: '{이름} 최대 체력 +4', price: 12 },
+  { id: 'sandal', kind: 'katsu',  name: '가벼운 짚신',     desc: '{이름} 이동 속도 +12%', price: 10 },
   { id: 'pouch',  kind: 'katsu',  name: '재갈 주머니',     desc: '라운드를 깰 때 재갈 +4', price: 14 },
   { id: 'seal',   kind: 'katsu',  name: '주인의 인장',     desc: '모든 흑수 공격력 +10%', price: 24 },
   { id: 'bell',   kind: 'katsu',  name: '은방울',          desc: '명령을 받은 흑수가 5초 동안 빨라짐', price: 16 },
-  { id: 'charm',  kind: 'katsu',  name: '호신 부적',       desc: '카츠가 공격을 30% 확률로 막아냄', price: 18 },
+  { id: 'charm',  kind: 'katsu',  name: '호신 부적',       desc: '{이름가} 공격을 30% 확률로 막아냄', price: 18 },
   { id: 'claw',   kind: 'weapon', name: '날 세운 쇠발톱',  desc: '장착한 흑수 공격력 +2', price: 14 },
   { id: 'cord',   kind: 'weapon', name: '붉은 매듭 끈',    desc: '장착한 흑수 공격 속도 +25%', price: 14 },
   { id: 'ring',   kind: 'weapon', name: '묵직한 쇠고리',   desc: '장착한 흑수 체력 +10', price: 12 },
@@ -380,7 +383,7 @@ function buildStage(idx) {
 }
 
 function createKatsu(x, y) {
-  return { x, y, w: 10, h: 12, vx: 0, vy: 0, face: 1, onGround: false, hp: katsuMaxHp(), maxHp: katsuMaxHp(), inv: 0, coyote: 0, jumpBuf: 0, dropT: 0 };
+  return { x, y: y + 1, w: 11, h: 11, vx: 0, vy: 0, face: 1, onGround: false, hp: katsuMaxHp(), maxHp: katsuMaxHp(), inv: 0, coyote: 0, jumpBuf: 0, dropT: 0 };
 }
 function createHeuksu(id, x, y) {
   const d = HEUKSU[id], st = heuksuStats(id);
@@ -498,7 +501,7 @@ function hurtKatsu(dmg, dir) {
   sfx.hurt();
   popText(cxOf(K), K.y - 4, '-' + dmg, '#ff7b7b');
   burst(cxOf(K), cyOf(K), '#ff6a6a', 8, 1.8);
-  if (K.hp <= 0) { K.hp = 0; world.dying = 90; chatLog('안내', '카츠가 쓰러졌습니다...', '#ff9a9a'); }
+  if (K.hp <= 0) { K.hp = 0; world.dying = 90; chatLog('안내', '{이름가} 쓰러졌습니다...', '#ff9a9a'); }
 }
 function hurtHeuksu(h, dmg, dir) {
   if (h.down > 0) return;
@@ -1128,7 +1131,7 @@ function addAffinity(n, why) {
   j.aff = clamp(j.aff + n, 0, 100);
   if (!j.revealed && j.aff >= REVEAL_AFFINITY) {
     j.revealed = true;
-    chatLog('흑수 - 진', '...카츠. 내 이름, 검지 서다. 너한테는 알려 줘도 되겠지.', HEUKSU.jin.accent);
+    chatLog('흑수 - 진', '...{이름}. 내 이름, 검지 서다. 너한테는 알려 줘도 되겠지.', HEUKSU.jin.accent);
     chatLog('안내', '흑수 - 진의 본명 "검지 서"가 밝혀졌어요! 이제 "서"라고 불러도 알아들어요.', '#ffe066');
     if (world) banner('흑수 - 진의 본명: 검지 서');
   }
@@ -1242,7 +1245,7 @@ function startStage(idx) {
   state = 'play';
   screenT = 0;
   if (idx === 0) {
-    chatLog('흑수 - 진', '...가자, 카츠.', HEUKSU.jin.accent);
+    chatLog('흑수 - 진', '...가자, {이름}.', HEUKSU.jin.accent);
     chatLog('안내', '엔터를 누르면 채팅창이 열려요. 흑수에게 말로 명령하세요. 명령 1번에 재갈 1개가 들어요.', '#9ad8ff');
   }
 }
@@ -1417,12 +1420,12 @@ function openJinMenu() {
     ],
   });
 }
-const PET_LINES = ['...뭐 하는 거냐.', '...', '...계속해도 된다.', '흥.', '...손이 따뜻하군.', '카츠, 넌 가끔 이상해.'];
+const PET_LINES = ['...뭐 하는 거냐.', '...', '...계속해도 된다.', '흥.', '...손이 따뜻하군.', '{이름}, 넌 가끔 이상해.'];
 const PRANKS = [
-  '(진이 카츠의 머리에 나뭇잎을 몰래 올려놓았다.)',
+  '(진이 {이름}의 머리에 나뭇잎을 몰래 올려놓았다.)',
   '(진이 쓰다듬으려는 손을 피했다가, 슬쩍 다시 머리를 들이민다.)',
-  '(진이 카츠의 모자를 휙 가져가 높이 들고 있다... 결국 돌려준다.)',
-  '(진이 모르는 척 카츠의 발을 살짝 걸었다. 넘어지기 전에 붙잡아 준다.)',
+  '(진이 {이름}의 모자를 휙 가져가 높이 들고 있다... 결국 돌려준다.)',
+  '(진이 모르는 척 {이름}의 발을 살짝 걸었다. 넘어지기 전에 붙잡아 준다.)',
 ];
 function petJin(jin) {
   world.petCount++;
@@ -1480,11 +1483,36 @@ function openKeepsakes() {
 
 /* ---------- 22. 화면 전환 ---------- */
 function startIntro() { menu = null; state = 'intro'; screenT = 0; writeSave(); }
-function newGame() { save = defaultSave(); writeSave(); hasSave = true; startIntro(); }
+function newGame() {
+  save = defaultSave();
+  state = 'naming'; screenT = 0;
+  nameForm.hidden = false;
+  nameError.textContent = '';
+  nameInput.value = '';
+  setTimeout(() => nameInput.focus(), 0);
+}
+// 이름 입력 창: 1~6글자인지 확인하고 시작
+const nameForm = document.getElementById('nameForm');
+const nameInput = document.getElementById('nameInput');
+const nameError = document.getElementById('nameError');
+nameForm.addEventListener('submit', e => {
+  e.preventDefault();
+  const v = nameInput.value.trim();
+  const len = [...v].length;
+  if (len < 1 || len > 6) { nameError.textContent = '이름은 1글자부터 6글자까지 쓸 수 있어요.'; return; }
+  save.name = v; HERO = v;
+  nameForm.hidden = true; nameInput.blur();
+  writeSave(); hasSave = true;
+  startIntro();
+});
+nameInput.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { nameForm.hidden = true; nameInput.blur(); state = 'title'; }
+});
 function continueGame() {
   const s = loadSave();
   if (!s) return newGame();
   save = s;
+  HERO = save.name || '카츠';
   if (save.inHub) buildHub(); else startIntro();
 }
 function gameOver() { state = 'gameover'; screenT = 0; closeChat(); }
@@ -1540,6 +1568,7 @@ function update() {
       if (input.pressed('ok') && screenT > 10) opts[titleMenu.sel].act();
       return;
     }
+    case 'naming': return;
     case 'intro': if (screenT > 20 && input.pressed('ok')) startStage(save.stage); return;
     case 'result': if (screenT > 30 && input.pressed('ok')) buildHub(); return;
     case 'gameover':
@@ -1580,32 +1609,101 @@ function update() {
 }
 
 /* ---------- 24. 캐릭터 그리기 ---------- */
+/* ----- 주인공 그리기 (흑수와 같은 매끄러운 선과 면) -----
+   정사각형 몸 = 얼굴, 눈은 가운데. 짙은 남색 긴 머리와 꽁지머리.
+   라운드를 깰 때마다 복장을 하나씩 얻음 (OUTFITS 표 참고) */
+const OUTFITS = [
+  { at: 0,  id: 'rags',      name: '해진 천',           desc: '빈민가에서 두르던 낡은 천' },
+  { at: 1,  id: 'ribbon',    name: '붉은 머리끈',       desc: '꽁지머리를 묶은 붉은 끈' },
+  { at: 3,  id: 'blindfold', name: '붉은 천 띠',        desc: '한쪽 눈을 가리는 붉은 천' },
+  { at: 5,  id: 'robe',      name: '검은 겉옷',         desc: '붉은 단을 댄 검은 겉옷' },
+  { at: 6,  id: 'scarf',     name: '붉은 목도리',       desc: '바람에 날리는 붉은 목도리' },
+  { at: 8,  id: 'pin',       name: '금 머리 장식',      desc: '구슬이 달린 금빛 비녀' },
+  { at: 10, id: 'cape',      name: '검붉은 망토',       desc: '등을 덮는 검붉은 망토' },
+  { at: 13, id: 'crown',     name: '군주의 관',         desc: '대관원에서 쓴 진짜 왕관' },
+];
+const HERO_C = {
+  hair: '#272a3c', hairHi: '#3d4260', skin: '#e8dccd', skinShade: '#d2c2ae', eye: '#2a2232',
+  red: '#a23a3c', redDark: '#6e2628', black: '#1f1c24', gold: '#c9a54a', rag: '#8a7a62', ragDark: '#665846',
+};
+// 지금 가진 복장인지 (level = 깬 라운드 수)
+const heroHas = (id, level) => OUTFITS.find(o => o.id === id).at <= level;
+
 function drawKatsu(x, y, face, rank, o = {}) {
-  const R = RANKS[rank];
-  x = Math.round(x); y = Math.round(y);
-  const w = 10, h = 12, white = o.flash;
-  if (R.cape) {
-    const sway = Math.round(Math.sin(tick * 0.15)), cx = face > 0 ? x - 2 : x + w;
-    px(cx, y + 3, 2, h - 4, R.cape); px(face > 0 ? cx - 1 : cx + 2, y + 6 + sway, 1, h - 8, R.cape);
+  const level = o.level !== undefined ? o.level : (rank === 4 ? 13 : save.stage);
+  const has = id => heroHas(id, level);
+  const C = HERO_C, w = 11, hh = 11;
+  const t = tick * 0.12, wind = Math.sin(t) * 0.8;
+  ctx.save();
+  ctx.translate(x + 5.5, y + 11);
+  ctx.scale(face || 1, 1);
+  const L = -w / 2, R = w / 2, top = -hh;
+  const sy = -3.5;                                   // 아래를 감싸는 천의 윗선
+
+  // ----- 뒤쪽: 망토, 꽁지머리, 목도리 끝 -----
+  if (has('cape')) {
+    vPath(C.black, () => { ctx.moveTo(L + 1, top + 3); ctx.quadraticCurveTo(L - 4, top + 6 + wind, L - 6, 0.2); ctx.lineTo(L + 2, 0.2); ctx.closePath(); });
+    vLine(C.redDark, 0.5, [L - 0.5, top + 4, L - 5.4, -0.2]);
   }
-  px(x, y, w, h, white ? '#fff' : R.body);
-  px(x, y + h - 2, w, 2, white ? '#fff' : R.dark);
-  px(x + 4, y + h - 1, 2, 1, '#120c18');
-  px(x + 1, y + 1, 2, 1, 'rgba(255,255,255,0.35)');
-  if (rank === 0 && !white) {
-    px(x + (face > 0 ? 1 : 6), y + 7, 3, 2, '#8a6a42'); px(x + (face > 0 ? 2 : 7), y + 7, 1, 1, '#d8c39a');
-    px(x + (face > 0 ? 7 : 1), y + 1, 1, 1, '#7a5c38');
+  // 꽁지머리: 뒤통수에서 길게 늘어져 바람에 흔들림
+  vRibbon(C.hair, L + 2, top + 0.4, L - 3, top - 3.2 + wind * 0.3, L - 5.6, top + 6 - wind, 2.8, 0.9);
+  vRibbon(C.hairHi, L + 1.4, top - 0.2, L - 2.4, top - 2.6 + wind * 0.3, L - 4.6, top + 4.2 - wind, 0.5, 0.2);
+  // 머리끈
+  if (has('ribbon')) {
+    vRound(C.red, L + 0.6, top - 1, 1.8, 1.8, 0.6);
+    vRibbon(C.red, L + 1, top + 0.4, L - 0.6, top + 2.4 - wind, L - 1.4, top + 4.4 + wind, 0.8, 0.4);
+  } else vRound('#5a4a3a', L + 0.8, top - 0.8, 1.4, 1.4, 0.5);
+  if (has('scarf')) vRibbon(C.red, L + 1, sy + 1, L - 3.4, sy + 0.4 + wind, L - 6.5, sy + 1.8 - wind, 2, 0.8);
+
+  // ----- 얼굴 (정사각형) -----
+  vRound(C.skin, L, top, w, hh, 1.8);
+  vRound(C.skinShade, L, top, 1.4, hh, 1.2);
+  // 머리카락: 윗부분과 앞머리, 옆머리
+  vPath(C.hair, () => {
+    ctx.moveTo(L, top + 4.6); ctx.lineTo(L, top + 1.6); ctx.quadraticCurveTo(L, top, L + 1.8, top);
+    ctx.lineTo(R - 1.8, top); ctx.quadraticCurveTo(R, top, R, top + 1.6); ctx.lineTo(R, top + 2.8);
+    ctx.quadraticCurveTo(R - 1, top + 2.2, R - 1.8, top + 3.2); ctx.quadraticCurveTo(R - 2.6, top + 2.2, R - 3.8, top + 2.4);   // 앞머리 갈래
+    ctx.quadraticCurveTo(R - 4.8, top + 3.4, R - 5.8, top + 2.4); ctx.quadraticCurveTo(L + 2.6, top + 2.2, L + 1.6, top + 2.8);
+    ctx.lineTo(L + 1.4, top + 5.2); ctx.closePath();
+  });
+  vLine(C.hairHi, 0.35, [L + 1.6, top + 0.8, R - 2, top + 0.8]);
+  vPath(C.hair, () => { ctx.moveTo(R, top + 2); ctx.quadraticCurveTo(R + 0.5, top + 4.4, R - 0.1, top + 6); ctx.quadraticCurveTo(R - 0.8, top + 4.4, R - 0.9, top + 2.8); ctx.closePath(); });   // 얼굴 옆으로 내려온 머리
+
+  // ----- 눈 (가운데) -----
+  const blink = (tick % 210) < 6;
+  const eyeY = -hh / 2 - 0.4, gap = 1.9;
+  for (const s2 of [-1, 1]) vPath(C.eye, () => ctx.ellipse(s2 * gap, eyeY, 0.6, blink ? 0.2 : 0.85, 0, 0, Math.PI * 2));
+  // 붉은 천 띠: 뒤쪽 눈을 비스듬히 가림
+  if (has('blindfold')) {
+    vPath(C.red, () => { ctx.moveTo(L, eyeY - 1.9); ctx.lineTo(0.5, eyeY - 0.7); ctx.lineTo(0.2, eyeY + 0.9); ctx.lineTo(L, eyeY + 0.2); ctx.closePath(); });
+    vLine(C.redDark, 0.25, [L, eyeY - 0.8, 0.35, eyeY + 0.1]);
+    vRibbon(C.red, L + 0.2, eyeY - 1.2, L - 2, eyeY - 0.6 + wind, L - 3.6, eyeY + 1.6 - wind, 0.9, 0.4);   // 뒤로 늘어진 끝
   }
-  if (R.band) { px(x, y + 2, w, 1, R.band); px(face > 0 ? x - 2 : x + w, y + 2 + Math.round(Math.sin(tick * 0.2)), 2, 1, R.band); }
-  if (rank >= 2) { px(x, y + 8, w, 1, R.dark); px(x + 4, y + 8, 2, 1, '#e8c25a'); }
-  cuteEyes(x + w / 2, y + 4, face, 2, (tick % 200) < 6);
-  px(x + (face > 0 ? 3 : 1), y + 6, 1, 1, '#ff9aa8'); px(x + (face > 0 ? 8 : 6), y + 6, 1, 1, '#ff9aa8');
-  if (R.circlet) { px(x + 1, y - 1, w - 2, 1, '#e8c25a'); px(x + 4, y - 2, 2, 1, '#ff5a6a'); }
-  if (R.crown) {
-    px(x + 1, y - 2, w - 2, 2, '#ffd84a');
-    px(x + 1, y - 4, 1, 2, '#ffd84a'); px(x + 4, y - 5, 2, 3, '#ffd84a'); px(x + 8, y - 4, 1, 2, '#ffd84a');
-    px(x + 4, y - 2, 2, 1, '#ff5a6a');
+  // 금 머리 장식
+  if (has('pin')) {
+    vLine(C.gold, 0.5, [L + 1.6, top - 0.4, L + 4.6, top - 2.2]);
+    vCircle(C.gold, L + 4.8, top - 2.3, 0.6);
+    vLine(C.gold, 0.25, [L + 2.2, top - 0.6, L + 2.2, top + 1.4]); vCircle('#d8c48a', L + 2.2, top + 1.7, 0.4);
   }
+  if (has('crown')) {
+    vPath(C.gold, () => { ctx.moveTo(-2.6, top + 0.2); ctx.lineTo(-2.6, top - 2.2); ctx.lineTo(-1.3, top - 1); ctx.lineTo(0, top - 2.8); ctx.lineTo(1.3, top - 1); ctx.lineTo(2.6, top - 2.2); ctx.lineTo(2.6, top + 0.2); ctx.closePath(); });
+    vCircle(C.red, 0, top - 0.6, 0.45);
+  }
+
+  // ----- 아래를 감싸는 천 (흑수의 목도리처럼) -----
+  if (has('robe')) {
+    vRound(C.black, L - 0.4, sy, w + 0.8, -sy + 0.2, 1.6);
+    vLine(C.red, 0.45, [L + 0.2, sy + 0.5, R - 0.2, sy + 0.5]);              // 붉은 단
+    vLine(C.redDark, 0.4, [R - 3, sy + 0.8, R - 3.4, -0.4]);                 // 여밈
+  } else {
+    vRound(C.rag, L - 0.4, sy, w + 0.8, -sy + 0.2, 1.4);
+    vRound(C.ragDark, L + 2, sy + 1.2, 2.2, 1.6, 0.4);                       // 덧댄 천 조각
+    for (let i = L + 0.6; i < R; i += 2.1) vPath(C.ragDark, () => { ctx.moveTo(i, 0.2); ctx.lineTo(i + 0.8, -0.8); ctx.lineTo(i + 1.6, 0.2); ctx.closePath(); });   // 해진 끝단
+  }
+  if (has('scarf')) { vRound(C.red, L - 0.6, sy - 0.4, w + 1.2, 1.9, 0.9); vLine('rgba(255,255,255,0.12)', 0.3, [L + 0.4, sy, R - 0.4, sy]); }
+
+  if (o.flash) { ctx.globalAlpha = 0.6; vRound('#ffffff', L, top, w, hh, 1.8); ctx.globalAlpha = 1; }
+  ctx.restore();
 }
 
 /* ----- 흑수 그리기 (매끄러운 선과 면) -----
@@ -2031,6 +2129,7 @@ function render() {
   ctx.imageSmoothingEnabled = false;
   switch (state) {
     case 'title': return drawTitle();
+    case 'naming': drawPanelBg('slum'); text('대관원으로', W / 2, 22, 20, '#ffe066', 'center'); return;
     case 'intro': return drawIntro();
     case 'result': return drawResult();
     case 'ending': return drawEnding();
@@ -2144,7 +2243,7 @@ function drawCurrency(x, y) {
 }
 function drawHUD() {
   const K = katsu;
-  text('카츠', 5, 3, 7, '#ffd6d6');
+  text('{이름}', 5, 3, 7, '#ffd6d6');
   px(25, 4, 52, 7, '#120c18'); px(26, 5, 50, 5, '#4a1a24');
   const hw = Math.round(50 * K.hp / K.maxHp);
   px(26, 5, hw, 5, '#e8484f'); px(26, 5, hw, 1, '#ff9a9a');
@@ -2261,10 +2360,10 @@ function drawTitle() {
   px(cx - 4, 112, 8, 12, tick % 60 < 40 ? '#ffd27a' : '#e8b04a');
   tri(cx - 6, 40, 12, 14, '#ffd84a');
   px(0, 150, W, 30, '#3a2c30'); px(0, 150, W, 2, '#7a5f45');
-  drawKatsu(60, 138 - Math.round(Math.abs(Math.sin(tick * 0.05))), 1, 0);
+  drawKatsu(60, 138 - Math.round(Math.abs(Math.sin(tick * 0.05))), 1, 0, { level: 0 });
   drawHeuksu({ id: 'jin', face: 1, hurtT: 0, down: 0, atkFx: 0 }, 44, 139);
-  text('카츠', 26, 18, 34, '#ffe066');
-  text('흑수와 함께 대관원으로', 30, 58, 10, '#ffffff');
+  text('대관원으로', 26, 22, 26, '#ffe066');
+  text('흑수와 함께 군주가 되기까지', 30, 58, 10, '#ffffff');
   text('말로 명령하는 픽셀 전술 액션 · 13라운드', 30, 74, 7, '#c8bcd8');
   const opts = titleOptions();
   opts.forEach((o, i) => {
@@ -2282,7 +2381,7 @@ function drawIntro() {
   text(S.name, W / 2, 28, 18, '#ffe066', 'center');
   let y = 58;
   if (save.stage === 0) {
-    ['빈민가에서 하루하루를 버티던 카츠.', '그의 곁에는 늘 말없는 벗, 흑수 - 진이 있었다.', '두 사람은 대관원을 향해 첫걸음을 내딛는다.'].forEach(l => { text(l, W / 2, y, 7, '#ffffff', 'center'); y += 11; });
+    ['빈민가에서 하루하루를 버티던 {이름}.', '그의 곁에는 늘 말없는 벗, 흑수 - 진이 있었다.', '두 사람은 대관원을 향해 첫걸음을 내딛는다.'].forEach(l => { text(l, W / 2, y, 7, '#ffffff', 'center'); y += 11; });
     y += 4;
   }
   text('전술', 30, y, 8, '#9ad8ff'); y += 12;
@@ -2300,7 +2399,9 @@ function drawResult() {
   let y = 42;
   text(`흑수환 +${r.hwan}   재갈 +${r.gag}`, W / 2, y, 8, '#ffffff', 'center'); y += 14;
   if (r.mvp) { text(`이번 라운드 MVP: ${heuksuName(r.mvp)}`, W / 2, y, 8, HEUKSU[r.mvp].accent, 'center'); y += 14; }
-  if (r.rankUp) { text(`카츠의 칭호가 올랐다: ${RANKS[save.rank].title} (최대 체력 +2, 흑수 공격력 +5%)`, W / 2, y, 7, '#ffe8a0', 'center'); y += 14; }
+  const newOutfit = OUTFITS.find(o => o.at === save.stage);
+  if (newOutfit) { text(`새 복장: ${newOutfit.name} (${newOutfit.desc})`, W / 2, y, 7, '#e8a0a0', 'center'); y += 14; }
+  if (r.rankUp) { text(`{이름}의 칭호가 올랐다: ${RANKS[save.rank].title} (최대 체력 +2, 흑수 공격력 +5%)`, W / 2, y, 7, '#ffe8a0', 'center'); y += 14; }
   if (r.recruit) {
     const d = HEUKSU[r.recruit];
     frame(70, y, 180, 50, '#231a30', d.accent);
@@ -2318,7 +2419,7 @@ function drawGameOver() {
   px(0, 0, W, H, `rgba(10,4,12,${Math.min(0.82, screenT / 40)})`);
   if (screenT < 15) return;
   text('군주 실패...', W / 2, 40, 20, '#ff8a8a', 'center');
-  text(`카츠는 ${world.stage.name}에서 쓰러졌습니다.`, W / 2, 72, 8, '#ffffff', 'center');
+  text(`{이름는} ${world.stage.name}에서 쓰러졌습니다.`, W / 2, 72, 8, '#ffffff', 'center');
   text('라운드를 시작할 때의 상태로 다시 도전할 수 있어요.', W / 2, 86, 7, '#c8bcd8', 'center');
   if (screenT > 40) {
     text('다시 도전: 스페이스 / 엔터 (화면 위쪽 터치)', W / 2, 108, 8, '#ffe8a0', 'center');
@@ -2339,10 +2440,10 @@ function drawEnding() {
     drawHeuksu({ id, face: -side, hurtT: 0, down: 0, atkFx: 0 }, tx + side * (46 + k * 18) - d.w / 2, 150 - d.h - Math.round(Math.abs(Math.sin(tick * 0.08 + i)) * 2));
   });
   for (let i = 0; i < 30; i++) { const x = (i * 53 + tick * 0.6) % W, y = (i * 29 + tick * (0.4 + (i % 5) * 0.1)) % 150; px(x, y, 2, 2, ['#ffe066', '#ff8aa8', '#8ad8ff', '#fff'][i % 4]); }
-  text('카츠, 군주가 되다!', W / 2, 12, 16, '#ffe066', 'center');
-  text('허름한 떠돌이였던 카츠는 열두 흑수와 함께 대관원에 올라', W / 2, 36, 7, '#fff', 'center');
+  text('{이름}, 군주가 되다!', W / 2, 12, 16, '#ffe066', 'center');
+  text('허름한 떠돌이였던 {이름는} 열두 흑수와 함께 대관원에 올라', W / 2, 36, 7, '#fff', 'center');
   text('마침내 진짜 왕관을 썼습니다.', W / 2, 47, 7, '#fff', 'center');
-  text(`${heuksuName('jin')}: "...잘했다, 카츠. 아니, 이제 군주라고 불러야 하나."`, W / 2, 64, 7, HEUKSU.jin.accent, 'center');
+  text(`${heuksuName('jin')}: "...잘했다, {이름}. 아니, 이제 군주라고 불러야 하나."`, W / 2, 64, 7, HEUKSU.jin.accent, 'center');
   const sec = Math.floor(save.time / 60);
   text(`걸린 시간 ${Math.floor(sec / 60)}분 ${sec % 60}초 · 쓰러뜨린 적 ${save.kills} · 진의 호감도 ${save.jin.aff}`, W / 2, 78, 6.5, '#e8d8b0', 'center');
   if (screenT > 120 && tick % 50 < 34) text('처음 화면으로 (스페이스 / 터치)', W / 2, 168, 7, '#ffe8a0', 'center');
@@ -2362,7 +2463,7 @@ function loop(now) {
 }
 // 페이지가 새 버전으로 바뀌어도 저장된 진행 상황에서 이어서 시작
 function boot(data) {
-  if (data && data.save) { save = Object.assign(defaultSave(), data.save); if (save.inHub) buildHub(); else startIntro(); }
+  if (data && data.save) { save = Object.assign(defaultSave(), data.save); HERO = save.name || '카츠'; if (save.inHub) buildHub(); else startIntro(); }
   last = performance.now();
   requestAnimationFrame(loop);
 }

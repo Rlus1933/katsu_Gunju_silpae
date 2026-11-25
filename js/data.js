@@ -12,7 +12,26 @@ const SCALE = 3;        // 실제 캔버스 배율
 const GRAVITY = 0.28;   // 중력
 const FONT = "'Do Hyeon', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
 
-/* ---------- 카츠의 차림(칭호) ---------- */
+/* ---------- 주인공 이름 ----------
+   새로 시작할 때 1~6글자로 입력받음. 글 안의 {이름}, {이름는}, {이름가} 같은 자리에
+   입력한 이름과 받침에 맞는 조사가 들어감 (예: 카츠는 / 서준은) */
+let HERO = '카츠';
+function hasBatchim(word) {
+  const c = word.charCodeAt(word.length - 1);
+  if (c < 0xAC00 || c > 0xD7A3) return false;          // 한글이 아니면 받침 없음으로 처리
+  return (c - 0xAC00) % 28 !== 0;
+}
+const JOSA = { 은: ['은', '는'], 는: ['은', '는'], 이: ['이', '가'], 가: ['이', '가'], 을: ['을', '를'], 를: ['을', '를'], 과: ['과', '와'], 와: ['과', '와'], 아: ['아', '야'], 야: ['아', '야'], 의: ['의', '의'] };
+function fmt(str) {
+  if (typeof str !== 'string' || str.indexOf('{이름') < 0) return str;
+  return str.replace(/\{이름(은|는|이|가|을|를|과|와|아|야|의)?\}/g, (m, j) => {
+    if (!j) return HERO;
+    const [a, b] = JOSA[j];
+    return HERO + (hasBatchim(HERO) ? a : b);
+  });
+}
+
+/* ---------- 주인공의 차림(칭호) ---------- */
 // 3라운드마다 한 단계씩 올라가고, 마지막 라운드를 깨면 군주가 됨
 const RANKS = [
   { title: '허름한 떠돌이', body: '#b08a5a', dark: '#7a5c38' },
@@ -45,7 +64,7 @@ const HEUKSU = {
           skill: '점멸 일격: 눈 깜짝할 새 적 옆에 나타나 베고 빠져요 (잔상 분신)', trait: '높이 뛰고 벽을 빠르게 타서 복잡한 지형에서 강해요' },
   jin:  { sign: '진', animal: '용', names: ['진', '용'], accent: '#7fb4d2', w: 11, h: 11, hp: 22, speed: 1.6, dmg: 3, range: 8, cd: 36, armor: 0.9,
           good: ['swarm', 'armored'], role: '균형 · 화염', weapon: '여의주와 발톱',
-          skill: '용의 숨결: 앞의 적을 불길로 한꺼번에 태워요', trait: '여의주의 가호: 가끔 카츠에게 보호막을 씌워 공격 한 번을 막아 줘요',
+          skill: '용의 숨결: 앞의 적을 불길로 한꺼번에 태워요', trait: '여의주의 가호: 가끔 {이름}에게 보호막을 씌워 공격 한 번을 막아 줘요',
           realName: '검지 서', realNames: ['검지 서', '검지서', '서'] },
   sa:   { sign: '사', animal: '뱀', names: ['사', '뱀'], accent: '#8c6aa6', w: 9, h: 9, hp: 11, speed: 1.6, dmg: 2, range: 34, cd: 34, armor: 1.35,
           good: ['armored', 'elite'], role: '암살 · 독', weapon: '뱀 창날 사모',
@@ -64,7 +83,7 @@ const HEUKSU = {
           skill: '연속 베기: 칼날에 불이 붙으며 순식간에 네 번 베어요 (잔상 분신)', trait: '호전적: 적이 많을수록 강해지고 보이는 적에게 먼저 달려들지만, 잘 다쳐요' },
   sul:  { sign: '술', animal: '개', names: ['술', '개'], accent: '#8c9a6c', w: 10, h: 10, hp: 20, speed: 1.9, dmg: 2, range: 7, cd: 26, armor: 0.85,
           good: ['fast', 'elite'], role: '호위 · 추적', weapon: '쇠사슬 낫',
-          skill: '대신 맞기: 카츠 곁에 있으면 카츠를 노린 공격을 대신 맞아요', trait: '충견: 기본으로 카츠 곁을 지키고, 도망치는 적의 냄새를 잘 쫓아요' },
+          skill: '대신 맞기: {이름} 곁에 있으면 {이름를} 노린 공격을 대신 맞아요', trait: '충견: 기본으로 {이름} 곁을 지키고, 도망치는 적의 냄새를 잘 쫓아요' },
   hae:  { sign: '해', animal: '돼지', names: ['해', '돼지'], accent: '#bf8a92', w: 12, h: 12, hp: 32, speed: 1.15, dmg: 3, range: 9, cd: 46, armor: 0.75,
           good: ['swarm'], role: '광역 · 버팀', weapon: '쇠갈퀴',
           skill: '땅 내려찍기: 주변의 적을 한꺼번에 내려찍어요', trait: '두둑한 살집: 싸우는 동안 체력이 조금씩 회복돼요' },
@@ -207,7 +226,7 @@ const STAGES = [
   {
     name: '하수도 통로', theme: 'sewer', req: 'waves',
     tactic: '긴 통로 한가운데에서 양쪽으로 몰려오는 적을 막아야 해요.',
-    hint: '"진, 왼쪽을 맡아라" "축, 오른쪽을 막아" 처럼 양쪽에 흑수를 세우고 카츠는 가운데에 있으세요.',
+    hint: '"진, 왼쪽을 맡아라" "축, 오른쪽을 막아" 처럼 양쪽에 흑수를 세우고 {이름는} 가운데에 있으세요.',
     build(M) {
       M.fill(0, 0, 160, 22);
       M.clear(1, 8, 158, 10);
@@ -301,7 +320,7 @@ const STAGES = [
   {
     name: '낡은 출렁다리', theme: 'bridge', req: 'none',
     tactic: '긴 다리 건너편 망루에서 궁수들이 쏴요. 방패병이 다리를 막고 있어요.',
-    hint: '빠른 흑수로 궁수를 먼저! "오, 궁수를 먼저 처치해". 카츠는 상자 뒤에 숨을 수 있어요.',
+    hint: '빠른 흑수로 궁수를 먼저! "오, 궁수를 먼저 처치해". {이름는} 상자 뒤에 숨을 수 있어요.',
     build(M) {
       M.border();
       M.fill(0, 31, 190, 3);                          // 골짜기 바닥
@@ -368,7 +387,7 @@ const STAGES = [
   // 8. 성벽 위 봉화대 — 한 지점에서 버티기
   {
     name: '성벽 위 봉화대', theme: 'rampart', req: 'survive', surviveTime: 3600,
-    tactic: '카츠가 봉화대 위에서 60초 동안 봉화를 피워야 해요. 사방에서 적이 몰려와요.',
+    tactic: '{이름가} 봉화대 위에서 60초 동안 봉화를 피워야 해요. 사방에서 적이 몰려와요.',
     hint: '양쪽 성벽, 아래 계단, 하늘을 나눠 맡기세요. "미, 오른쪽 성벽을 맡아" 처럼 명령하면 미가 그쪽으로 돌진해 길을 뚫어요.',
     build(M) {
       M.border();
@@ -456,7 +475,7 @@ const STAGES = [
   // 11. 왕도의 지붕들 — 도망치는 암살자 추격
   {
     name: '왕도의 지붕들', theme: 'rooftop', req: 'target', target: 'assassin',
-    tactic: '지붕 위를 뛰어다니며 도망치는 암살자를 잡아야 해요. 암살자는 카츠에게 단검을 던져요.',
+    tactic: '지붕 위를 뛰어다니며 도망치는 암살자를 잡아야 해요. 암살자는 {이름}에게 단검을 던져요.',
     hint: '대장급 적은 인(호랑이), 도망치는 적은 술(개)이 잘 쫓아요. "인, 암살자를 쫓아라"',
     build(M) {
       M.border();

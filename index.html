@@ -68,6 +68,26 @@
   #chat .chips button:hover, #chat .chips button:focus-visible { border-color: var(--gold); outline: none; }
   #gagLeft { color: var(--gold); font-size: 12px; margin-left: auto; }
 
+  /* 주인공 이름 입력 창 (게임 화면 가운데) */
+  #nameForm {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(86%, 360px);
+    display: flex; flex-direction: column; gap: 8px; padding: 14px 16px;
+    background: rgba(20, 14, 30, 0.95); border: 1px solid var(--line); border-radius: 8px;
+  }
+  #nameForm label { font-family: var(--font-display); font-size: 1.15rem; color: var(--gold); }
+  #nameForm .row { display: flex; gap: 6px; }
+  #nameInput {
+    flex: 1; min-width: 0; font: inherit; font-size: 16px; color: var(--ink); background: #0e0a14;
+    border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px;
+  }
+  #nameInput:focus { outline: 2px solid var(--gold); outline-offset: 0; }
+  #nameForm button {
+    font-family: var(--font-display); font-size: 15px; color: #1a1424; background: var(--gold);
+    border: 0; border-radius: 4px; padding: 6px 14px; cursor: pointer;
+  }
+  #nameForm .hint { margin: 0; font-size: 12px; color: var(--dim); }
+  #nameError { margin: 0; font-size: 12px; color: #ff9a9a; min-height: 1em; }
+
   /* 휴대폰 조작 버튼: 터치 화면에서만 보임 */
   .touch { display: none; justify-content: space-between; gap: 12px; user-select: none; -webkit-user-select: none; }
   .touch .group { display: flex; gap: 8px; }
@@ -113,6 +133,15 @@
         <span id="gagLeft"></span>
       </div>
     </form>
+    <form id="nameForm" hidden>
+      <label for="nameInput">주인공의 이름을 정해 주세요</label>
+      <div class="row">
+        <input id="nameInput" type="text" autocomplete="off" maxlength="6" placeholder="1~6글자">
+        <button type="submit">시작</button>
+      </div>
+      <p class="hint">흑수들이 이 이름으로 당신을 불러요.</p>
+      <p id="nameError" role="alert"></p>
+    </form>
   </div>
 
   <div class="touch" aria-label="휴대폰 조작 버튼">
@@ -149,7 +178,7 @@
     </section>
     <section>
       <h2>규칙</h2>
-      <p>카츠는 직접 싸우지 않아요. 명령 1번에 <b>재갈</b> 1개가 들어요. 누구에게 시킬지 말하지 않으면 AI가 상성과 거리를 따져 알맞은 흑수를 보내요. 라운드를 깰 때마다 흑수가 한 명씩 합류하고, 휴식처에서 <b>흑수환</b>으로 시술하거나 물건을 살 수 있어요.</p>
+      <p>주인공은 직접 싸우지 않아요. 명령 1번에 <b>재갈</b> 1개가 들어요. 누구에게 시킬지 말하지 않으면 AI가 상성과 거리를 따져 알맞은 흑수를 보내요. 라운드를 깰 때마다 흑수가 한 명씩 합류하고, 휴식처에서 <b>흑수환</b>으로 시술하거나 물건을 살 수 있어요.</p>
     </section>
   </div>
 </main>

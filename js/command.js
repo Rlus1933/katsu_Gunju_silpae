@@ -8,7 +8,7 @@
 
 /* ---------- 1. 낱말 규칙 ---------- */
 const WORDS = {
-  guardMe: /(나를|날\s|날$|내\s?곁|내\s?옆|카츠를|호위)/,
+  guardMe: /(나를|날\s|날$|내\s?곁|내\s?옆|호위)/,
   attack: /(죽여|죽이|처치|처리|잡아|잡으|공격|쳐라|쳐|베어|베라|없애|박살|해치워|물어|노려|덮쳐|쓸어|끝내|부숴|쫓아|추격|들이받|태워|쏴|쏘아)/,
   hold: /(맡아|맡겨|맡을|맡고|지켜|막아|막고|사수|담당|버텨|지키|봉쇄|틀어막|가\s?있어|가라|이동|올라가|내려가|가서)/,
   follow: /(따라|모여|돌아와|돌아|집합|이리\s?와|복귀|후퇴|물러)/,
@@ -31,7 +31,7 @@ const DIRS = [
   ['front', /(앞쪽|앞에|앞의|앞을|앞\s)/],
   ['back', /(뒤쪽|뒤에|뒤를|등\s?뒤|뒤\s)/],
 ];
-const DIR_NAME = { left: '왼쪽', right: '오른쪽', up: '위쪽', down: '아래쪽', center: '가운데', here: '카츠 곁', front: '앞쪽', back: '뒤쪽' };
+const DIR_NAME = { left: '왼쪽', right: '오른쪽', up: '위쪽', down: '아래쪽', center: '가운데', here: '{이름} 곁', front: '앞쪽', back: '뒤쪽' };
 // 적의 특징 낱말
 const TAG_WORDS = [
   ['flying', /(날아|날짐승|나는\s?놈|하늘|공중|박쥐)/, '날아다니는 적'],
@@ -124,7 +124,7 @@ function parseClause(text) {
   if (c.tag === 'flying' && !atk && !c.type && /(하늘|공중)/.test(text) && !/박쥐|날아|날짐승/.test(text)) { c.tag = null; if (!c.zone && !c.dir) c.dir = 'up'; }
 
   c.transform = WORDS.transform.test(text);
-  if ((WORDS.hold.test(text) || atk) && WORDS.guardMe.test(text)) c.act = 'guard';
+  if ((WORDS.hold.test(text) || atk) && (WORDS.guardMe.test(text) || text.includes(HERO))) c.act = 'guard';   // "나를 지켜", "(이름) 지켜"
   else if (WORDS.wait.test(text)) c.act = 'wait';
   else if (WORDS.follow.test(text)) c.act = 'follow';
   else if (WORDS.free.test(text)) c.act = 'free';
@@ -280,7 +280,7 @@ function pickBest(cands, targets, n) {
 }
 
 /* ---------- 6. 명령 실행 ---------- */
-const ORDER_LABEL = { follow: '따라가기', guard: '카츠 호위', wait: '대기', free: '자유 전투' };
+const ORDER_LABEL = { follow: '따라가기', guard: '{이름} 호위', wait: '대기', free: '자유 전투' };
 
 function giveOrder(h, order) {
   h.order = order;
@@ -307,7 +307,7 @@ function reply(id, act) {
 function executeCommand(text) {
   text = text.trim();
   if (!text) return false;
-  chatLog('카츠', text, '#ffe8a0');
+  chatLog(HERO, text, '#ffe8a0');
   const clauses = parseCommand(text);
   const missing = findMissingNames(text);
   if (missing.length && !clauses.some(c => c.who.length)) {
