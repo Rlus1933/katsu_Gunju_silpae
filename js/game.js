@@ -125,7 +125,68 @@ const chatInput = document.getElementById('chatInput');
 const chatLogEl = document.getElementById('chatLog');
 let chatOpen = false;
 
+/* ----- 메뉴 창 (계속하기, 소리, 처음 화면으로, 진행 초기화) ----- */
+const gameMenuEl = document.getElementById('gameMenu');
+const menuMainEl = document.getElementById('menuMain');
+const menuConfirmEl = document.getElementById('menuConfirm');
+let gameMenuOpen = false;
+function openGameMenu() {
+  if (gameMenuOpen) return;
+  if (chatOpen) closeChat();
+  gameMenuOpen = true;
+  input.down = {};
+  gameMenuEl.hidden = false; menuMainEl.hidden = false; menuConfirmEl.hidden = true;
+  document.getElementById('mSound').textContent = `소리: ${audio.muted ? '꺼짐' : '켜짐'}`;
+  document.getElementById('mTitle').hidden = state === 'title' || state === 'naming';
+  document.getElementById('mMsg').textContent = '';
+  setTimeout(() => document.getElementById('mResume').focus(), 0);
+}
+function closeGameMenu() {
+  gameMenuOpen = false;
+  gameMenuEl.hidden = true;
+  if (document.activeElement) document.activeElement.blur();
+}
+document.getElementById('menuBtn').addEventListener('click', () => { audio.unlock(); gameMenuOpen ? closeGameMenu() : openGameMenu(); });
+document.getElementById('mResume').addEventListener('click', closeGameMenu);
+document.getElementById('mSound').addEventListener('click', () => {
+  audio.muted = !audio.muted;
+  document.getElementById('mSound').textContent = `소리: ${audio.muted ? '꺼짐' : '켜짐'}`;
+});
+document.getElementById('mTitle').addEventListener('click', () => {
+  // 라운드 도중이면 그 라운드를 시작할 때의 상태로 저장해 두고 처음 화면으로
+  if (state === 'play' && stageSave) save = JSON.parse(stageSave);
+  if (state !== 'title' && state !== 'naming') writeSave();
+  closeChat(); menu = null; world = null;
+  state = 'title'; screenT = 0; titleMenu.sel = 0; titleMenu.confirmReset = false;
+  hasSave = !!loadSave();
+  closeGameMenu();
+});
+document.getElementById('mReset').addEventListener('click', () => {
+  menuMainEl.hidden = true; menuConfirmEl.hidden = false;
+  setTimeout(() => document.getElementById('mResetNo').focus(), 0);
+});
+document.getElementById('mResetNo').addEventListener('click', () => {
+  menuConfirmEl.hidden = true; menuMainEl.hidden = false;
+  setTimeout(() => document.getElementById('mReset').focus(), 0);
+});
+document.getElementById('mResetYes').addEventListener('click', () => {
+  try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* 저장소를 쓸 수 없어도 계속 */ }
+  save = defaultSave(); HERO = '카츠'; hasSave = false; stageSave = null;
+  closeChat(); menu = null; world = null; nameForm.hidden = true;
+  chatLogEl.textContent = '';
+  state = 'title'; screenT = 0; titleMenu.sel = 0; titleMenu.confirmReset = false; titleMenu.resetDone = 240;
+  menuConfirmEl.hidden = true; menuMainEl.hidden = false;
+  document.getElementById('mTitle').hidden = true;
+  document.getElementById('mMsg').textContent = '진행 상황을 모두 지웠어요.';
+  setTimeout(() => document.getElementById('mResume').focus(), 0);
+});
+
 window.addEventListener('keydown', e => {
+  // 메뉴 창이 열려 있으면: Esc로 닫기, 그 밖의 키는 게임에 전달하지 않음 (Tab·엔터는 버튼 조작용)
+  if (gameMenuOpen) {
+    if (e.code === 'Escape') { e.preventDefault(); if (!menuConfirmEl.hidden) document.getElementById('mResetNo').click(); else closeGameMenu(); }
+    return;
+  }
   if (document.activeElement && document.activeElement.tagName === 'INPUT') return;   // 채팅·이름 입력 중에는 게임 조작 안 함
   const acts = KEYMAP[e.code];
   if (!acts) return;
@@ -1695,6 +1756,7 @@ function updateHub() {
   }
   if (menu) { updateMenu(); return; }
   if (world.jinView) { updateJinView(); return; }
+  if (input.pressed('back')) { openGameMenu(); return; }                  // Esc: 메뉴 창
   updateKatsu();
   const K = katsu;
   for (const h of world.heuksu) {
@@ -2152,6 +2214,7 @@ function resetProgress() {
 /* ---------- 23. 매 프레임 계산 ---------- */
 let slow = 0;
 function update() {
+  if (gameMenuOpen) return;                // 메뉴 창이 열려 있으면 멈춤
   tick++;
   if (input.pressed('mute')) audio.muted = !audio.muted;
   screenT++;
@@ -2177,6 +2240,7 @@ function update() {
   }
   // ----- 라운드 플레이 중 -----
   if (input.pressed('enter') && !chatOpen) { openChat(); return; }
+  if (input.pressed('back') && !chatOpen) { openGameMenu(); return; }   // Esc: 메뉴 창
   if (input.pressed('pause')) paused = !paused;
   if (paused) return;
   if (chatOpen && (++slow % 5 !== 0)) return;   // 채팅 중에는 시간이 1/5로 느려짐
