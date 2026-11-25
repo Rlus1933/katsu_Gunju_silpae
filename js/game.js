@@ -1608,156 +1608,211 @@ function drawKatsu(x, y, face, rank, o = {}) {
   }
 }
 
-// 흑수 그리기: 검은 자객 옷 + 삿갓 + 가끔 검은 붕대 + 동물 특징(귀·뿔·꼬리 같은 작은 부분)
-const BANDAGED = { ja: true, in: true, sa: true, yu: true, sul: true, o: false };
+/* ----- 흑수 그리기 (매끄러운 선과 면) -----
+   모두 같은 정사각형 몸 + 삿갓 + 목도리. 동물 특징은 귀·뿔·꼬리 같은 작은 부분에만.
+   오른쪽을 보는 모습으로 그리고, 왼쪽을 볼 때는 좌우를 뒤집음.
+   원점(0,0)은 발밑 가운데. 위로 갈수록 y가 작아짐. */
+const HK = {
+  body: '#26222b', shade: '#1b1820', rim: '#3d3745',          // 검은 옷
+  hat: '#3b3229', hatDark: '#2a231d', straw: '#5d4f3f',          // 삿갓
+  band: '#34303a', bandLine: '#4a4552',                          // 검은 붕대
+  bone: '#bfb39a', metal: '#8d8f98', wood: '#5a4634', steel: '#a9adb5',
+};
+// 흑수마다: 목도리 색, 붕대 여부, 외눈 여부
+const HK_STYLE = {
+  ja:   { scarf: '#4a4752', bandage: true },
+  chuk: { scarf: '#6b5f4a', bandage: false },
+  in:   { scarf: '#6e4a33', bandage: true },
+  myo:  { scarf: '#6a6670', bandage: false, oneEye: true },
+  jin:  { scarf: '#7a3a34', bandage: false },
+  sa:   { scarf: '#5f4775', bandage: true, oneEye: true },
+  o:    { scarf: '#45454d', bandage: false },
+  mi:   { scarf: '#d6ceb6', bandage: false },
+  sin:  { scarf: '#5e4734', bandage: false },
+  yu:   { scarf: '#5a3430', bandage: true, oneEye: true },
+  sul:  { scarf: '#3e5064', bandage: true },
+  hae:  { scarf: '#6e5054', bandage: false },
+};
+// 작은 그리기 도구
+function vPath(fill, fn) { ctx.beginPath(); fn(); ctx.fillStyle = fill; ctx.fill(); }
+function vLine(color, lw, pts) { ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]); ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke(); }
+function vCurve(color, lw, x0, y0, cx, cy, x1, y1) { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(cx, cy, x1, y1); ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.stroke(); }
+function vCircle(fill, x, y, r) { vPath(fill, () => ctx.arc(x, y, r, 0, Math.PI * 2)); }
+function vRound(fill, x, y, w, h, r) { vPath(fill, () => { if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }); }
+
 function drawHeuksu(h, ox, oy) {
-  const d = HEUKSU[h.id];
-  const x = Math.round(ox !== undefined ? ox : h.x), y = Math.round(oy !== undefined ? oy : h.y);
-  const w = d.w, hh = d.h, A = d.accent, f = h.face || 1;
-  const body = h.hurtT > 0 ? '#ffffff' : '#17121e';    // 검은 옷
-  const edge = '#2e2638';                               // 옷 주름
-  const hat = '#2a2232', hatHi = '#463c52';              // 삿갓
-  const band = '#3c3448';                               // 검은 붕대
+  const d = HEUKSU[h.id], st = HK_STYLE[h.id];
+  const w = d.w, hh = d.h, A = d.accent, id = h.id;
+  const X = (ox !== undefined ? ox : h.x) + w / 2, Y = (oy !== undefined ? oy : h.y) + hh;
+  const f = h.face || 1;
+  const t = tick * 0.12 + w;
+  const wind = Math.sin(t) * 0.8;                 // 목도리·꼬리가 흔들리는 정도
+  ctx.save();
+  ctx.translate(X, Y);
+  ctx.scale(f, 1);
+  const L = -w / 2, R = w / 2, top = -hh;         // 몸의 왼쪽(등)·오른쪽(얼굴)·윗면
+
   if (h.down > 0) {
-    px(x - 1, y + hh - 4, w + 2, 4, body); tri(x + w / 2 - 6, y + hh - 7, 12, 3, hat);
-    if (tick % 60 < 40) text('z', x + w, y - 2, 6, '#c8bcd8', 'left', false);
+    // 쓰러짐: 몸을 눕히고 삿갓이 옆에 떨어짐
+    vRound(HK.body, L - 2, -4, w + 4, 4, 1.5);
+    vPath(HK.hat, () => { ctx.moveTo(R - 1, 0); ctx.lineTo(R + 4, -5); ctx.lineTo(R + 9, 0); ctx.closePath(); });
+    ctx.restore();
+    if (tick % 60 < 40) text('z', X + w / 2 + 2, Y - 10, 6, '#c8bcd8', 'left', false);
     return;
   }
-  const back = f > 0 ? x : x + w;            // 등 쪽 x
-  const front = f > 0 ? x + w : x;           // 얼굴 쪽 x
-  const bx = f > 0 ? -1 : 1;                 // 등 쪽 방향
-  const sway = Math.round(Math.sin(tick * 0.2 + w));
 
-  // ----- 몸 뒤쪽: 꼬리 -----
-  switch (h.id) {
-    case 'ja':  px(back + bx * 1 - (f > 0 ? 4 : 0), y + hh - 2, 5, 1, edge); break;                                    // 가는 쥐꼬리
-    case 'chuk': px(back + (f > 0 ? -3 : 0), y + hh - 2, 3, 1, edge); px(back + (f > 0 ? -5 : 2), y + hh - 3, 2, 2, A); break;  // 땅에 끌리는 소꼬리 + 털뭉치
-    case 'in':  for (let i = 0; i < 5; i++) px(back + bx * (i + 1) - (f > 0 ? 0 : 1), y + 5 - Math.floor(i / 2), 1, 1, i % 2 ? A : body); break;  // 줄무늬 꼬리
-    case 'myo': blob(back + (f > 0 ? -3 : 0), y + hh - 6, 4, 4 > 3 ? 5 : 4, '#f4f0e8'); break;                         // 동그란 토끼 꼬리
-    case 'jin': px(back + (f > 0 ? -3 : 0), y + hh - 4, 3, 2, body); px(back + (f > 0 ? -4 : 2), y + hh - 6 + sway, 2, 2, body); px(back + (f > 0 ? -4 : 3), y + hh - 6 + sway, 1, 1, A); break;  // 용 꼬리
-    case 'sin': { // 소용돌이처럼 말린 원숭이 꼬리
-      const tx0 = back + (f > 0 ? -2 : 1);
-      px(tx0, y + 5, 1, 5, edge); px(tx0 + bx, y + 3, 1, 3, edge); px(tx0 + bx * 2, y + 2, 2, 1, edge); px(tx0 + bx * 3, y + 3, 1, 2, edge); px(tx0 + bx * 2, y + 4, 1, 1, A);
-      break;
+  // ===== 1. 몸 뒤쪽: 꼬리, 휘날리는 목도리 끝 =====
+  switch (id) {
+    case 'ja':   vCurve(HK.shade, 0.6, L, -1.5, L - 4, -1 + wind, L - 7, -3); break;
+    case 'chuk': vCurve(HK.shade, 0.8, L, -5, L - 3, -2, L - 3, 0); vCircle(A, L - 3, 0, 1.1); break;
+    case 'in':   vCurve(HK.shade, 1, L, -3, L - 4, -2 + wind, L - 5, -7);
+                 for (let i = 0; i < 3; i++) vCircle(A, L - 2 - i * 1.3, -2.6 - i * 1.4 + wind * 0.3 * i, 0.35); break;
+    case 'myo':  vCircle('#cfc8bb', L - 0.6, -2.5, 1.6); break;
+    case 'jin':  vPath(HK.shade, () => { ctx.moveTo(L, -1); ctx.quadraticCurveTo(L - 5, 0, L - 6, -4 + wind); ctx.quadraticCurveTo(L - 3, -2, L, -4); ctx.closePath(); });
+                 vCircle(A, L - 6, -4 + wind, 0.6); break;
+    case 'sa':   vCurve(HK.shade, 0.6, L, -1, L - 5, 0 + wind, L - 6, -4); break;
+    case 'sin':  ctx.beginPath(); ctx.moveTo(L, -2); ctx.quadraticCurveTo(L - 5, -1, L - 5, -6); ctx.arc(L - 3.6, -6.5, 1.4, Math.PI, Math.PI * 2.6);
+                 ctx.strokeStyle = HK.shade; ctx.lineWidth = 0.7; ctx.stroke(); break;
+    case 'yu':   for (let k = 0; k < 3; k++) vCurve(k === 1 ? '#6e2e2a' : A, 1, L, -6 + k * 1.6, L - 5, -7 + k * 2 + wind, L - 9 - k, -4 + k * 2.4 - wind); break;
+    case 'sul':  vCurve(HK.shade, 1.1, L, -6, L - 3, -8 + wind * 1.5, L - 4, -10 + wind * 2); break;
+    case 'hae':  ctx.beginPath(); ctx.arc(L - 1.4, -4, 1.1, 0, Math.PI * 1.6); ctx.strokeStyle = A; ctx.lineWidth = 0.5; ctx.stroke(); break;
+  }
+  // 목도리 끝자락 (등 뒤로 날림)
+  const sy = top + 3.2;
+  const tailLen = id === 'sa' ? 9 : 5;
+  vPath(st.scarf, () => { ctx.moveTo(L + 1, sy); ctx.quadraticCurveTo(L - tailLen / 2, sy + 1 + wind, L - tailLen, sy + 2.5 - wind); ctx.lineTo(L - tailLen + 1.2, sy + 3.6 - wind); ctx.quadraticCurveTo(L - tailLen / 2, sy + 2.8 + wind, L + 1, sy + 2.2); ctx.closePath(); });
+  if (id === 'sa') vPath(st.scarf, () => { ctx.moveTo(L + 1, sy + 1); ctx.quadraticCurveTo(L - 4, sy + 4 - wind, L - 7, sy + 6 + wind); ctx.lineTo(L - 6, sy + 7 + wind); ctx.quadraticCurveTo(L - 3, sy + 5, L + 1, sy + 2.4); ctx.closePath(); });
+  // 묘의 대직검 (등에 비스듬히)
+  if (id === 'myo') {
+    ctx.save(); ctx.translate(L + 2, top + 2); ctx.rotate(0.55);      // 오른쪽 어깨 위로 손잡이, 칼날은 등 뒤 아래로
+    vRound(HK.hatDark, -1, -6, 2.2, 5, 0.4);
+    vRound('#3a3442', -2, -1.4, 4, 1, 0.3);
+    const g = ctx.createLinearGradient(0, 0, 0, 12);
+    g.addColorStop(0, '#2c2930'); g.addColorStop(0.5, '#4a4430'); g.addColorStop(1, A);
+    vRound(g, -1.5, -0.6, 3, 12, 0.5);
+    ctx.restore();
+  }
+
+  // ===== 2. 몸 (정사각형) =====
+  vRound(HK.body, L, top, w, hh, 1.6);
+  vRound(HK.shade, L, top, 1.6, hh, 1.2);                        // 등 쪽 그늘
+  vLine(HK.rim, 0.35, [L + 2, top + 0.5, R - 1, top + 0.5]);      // 위쪽 테두리 빛
+  vLine(HK.shade, 0.35, [R - 3.2, top + 5, R - 3.6, -1.5]);      // 옷 앞섶
+  vRound(HK.shade, L, -3.4, w, 1.1, 0.3);                        // 허리띠
+  vCircle(A, R - 3.2, -2.85, 0.45);                              // 허리띠 매듭
+  // 검은 붕대 (몸에 비스듬히 감김)
+  if (st.bandage) {
+    ctx.save(); ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(L, top, w, hh, 1.6); else ctx.rect(L, top, w, hh); ctx.clip();
+    for (const yy of [top + hh * 0.55, top + hh * 0.75]) {
+      vPath(HK.band, () => { ctx.moveTo(L, yy); ctx.lineTo(R, yy - 2); ctx.lineTo(R, yy - 0.9); ctx.lineTo(L, yy + 1.1); ctx.closePath(); });
+      vLine(HK.bandLine, 0.25, [L, yy + 0.2, R, yy - 1.8]);
     }
-    case 'yu':  // 등 뒤로 길게 흩날리는 붉은 꼬리깃 세 가닥
-      for (let k = 0; k < 3; k++) {
-        const ly = y + 3 + k * 3, wave = Math.round(Math.sin(tick * 0.18 + k) * 1);
-        px(back + (f > 0 ? -4 : 0), ly + wave, 4, 1, '#8a1a1a'); px(back + (f > 0 ? -7 : 3), ly + 1 - wave, 3, 1, A);
-      }
-      break;
-    case 'sul': px(back + (f > 0 ? -3 : 1), y + 3 + sway, 2, 2, body); px(back + (f > 0 ? -2 : 0), y + 5, 1, 2, body); break;   // 흔드는 개꼬리
-    case 'hae': px(back + (f > 0 ? -2 : 0), y + 5, 2, 1, A); px(back + (f > 0 ? -3 : 1), y + 4, 1, 1, A); break;   // 돼지 꼬리
-    case 'sa':  px(back + (f > 0 ? -3 : 0), y + hh - 2, 3, 1, edge); px(back + (f > 0 ? -4 : 2), y + hh - 4 + sway, 1, 2, edge); break;   // 가는 뱀 꼬리
+    ctx.restore();
+  }
+  // 발
+  const foot = id === 'yu' ? '#8a7448' : id === 'jin' ? A : id === 'o' ? '#3a3a40' : HK.shade;
+  for (const fx of [L + 2.2, R - 2.2]) {
+    if (id === 'yu' || id === 'jin') { vLine(foot, 0.45, [fx, 0, fx - 1.2, 0.6]); vLine(foot, 0.45, [fx, 0, fx + 1.3, 0.6]); vLine(foot, 0.45, [fx, 0, fx, 0.8]); }
+    else vRound(foot, fx - 1.3, -0.8, 2.6, 1.3, 0.5);
+  }
+  // 몸 앞쪽 특징
+  if (id === 'mi') for (let i = 0; i <= w; i += 1.6) vCircle(st.scarf, L + i, top + 3.6 + (i % 3.2 < 1.6 ? 0 : 0.5), 1.2);   // 양털 옷깃
+  if (id === 'o') for (const yy of [top + 6, top + 8.5]) vLine('#3c3c44', 0.6, [L + 1.5, yy, R - 0.5, yy]);                  // 마갑 껍데기
+
+  // ===== 3. 목도리 (목에 감김) =====
+  if (id !== 'mi') {
+    vRound(st.scarf, L - 0.3, sy - 0.2, w + 0.6, 2.4, 1);
+    vLine('rgba(255,255,255,0.12)', 0.3, [L + 0.5, sy + 0.4, R - 0.5, sy + 0.4]);
+    if (id === 'myo') vRound(st.scarf, R - 4.5, top + 1.2, 4.5, 2.4, 1);   // 묘는 얼굴까지 감쌈
+    if (id === 'sul') vCircle(HK.steel, R - 2, sy + 2.3, 0.7);               // 목줄 고리
   }
 
-  // ----- 몸통 (검은 옷) -----
-  if (h.id === 'o') {
-    // 켄타우로스: 앞쪽은 사람 상반신, 뒤쪽은 말 몸통
-    const tw = 7, tx = f > 0 ? x + w - tw : x;
-    px(tx, y, tw, hh - 4, body);
-    const hx = f > 0 ? x : x + tw - 1;
-    px(hx, y + 4, w - tw + 1, 5, body); px(hx, y + 4, w - tw + 1, 1, '#5a5a6a');   // 말 몸통 + 마갑 껍데기
-    for (const lx of [hx + 1, hx + w - tw - 2, tx + 1, tx + tw - 2]) px(lx, y + 9, 1, 3, body);   // 다리 4개
-  } else if (h.id === 'sa') {
-    px(x + 1, y, w - 2, hh, body); px(x + 1, y + 3, w - 2, 1, edge);   // 비쩍 마른 몸
-  } else if (h.id === 'hae') {
-    blob(x, y, w, hh, body);
-  } else {
-    px(x, y + 1, w, hh - 1, body); px(x + 1, y, w - 2, 1, body);
+  // ===== 4. 삿갓 =====
+  const by = top + 1.2;                                  // 챙 높이
+  const hw = w / 2 + 4.2;                                // 챙 반폭
+  // 삿갓 위 장식 중 뒤에 그릴 것 (뿔·귀)
+  switch (id) {
+    case 'ja':  vCircle(HK.body, -hw + 2.4, by - 2.2, 1.6); vCircle('#5a5260', -hw + 2.4, by - 2.2, 0.8); vCircle(HK.body, hw - 2.4, by - 2.2, 1.6); vCircle('#5a5260', hw - 2.4, by - 2.2, 0.8); break;
+    case 'chuk': for (const s of [-1, 1]) { vCurve(HK.bone, 1.2, s * 3, by - 3, s * 6, by - 4, s * 6.5, by - 7.5); } break;
+    case 'in':  for (const s of [-1, 1]) vPath(HK.body, () => { ctx.moveTo(s * 2.2, by - 4); ctx.lineTo(s * 4.2, by - 7); ctx.lineTo(s * 5, by - 3.2); ctx.closePath(); }); break;
+    case 'jin': for (const s of [-1, 1]) {
+                  vLine(A, 0.7, [s * 1.6, by - 4.5, s * 2.6, by - 9, s * 3.6, by - 11]);
+                  vLine(A, 0.6, [s * 2.5, by - 8.4, s * 4.6, by - 9.6]); vLine(A, 0.55, [s * 2, by - 6.6, s * 0.6, by - 8.4]);
+                } break;
+    case 'o':   for (const s of [-1, 1]) vPath(HK.body, () => { ctx.moveTo(s * 1.6, by - 4.2); ctx.lineTo(s * 2.6, by - 8); ctx.lineTo(s * 3.8, by - 3.6); ctx.closePath(); }); break;
+    case 'sin': for (const s of [-1, 1]) vCircle('#6e5644', s * (hw - 1.5), by + 1, 1); break;
+    case 'hae': for (const s of [-1, 1]) vPath('#7a5a5e', () => { ctx.moveTo(s * 2.5, by - 3.8); ctx.lineTo(s * 4.5, by - 6); ctx.lineTo(s * 5, by - 3); ctx.closePath(); }); break;
   }
-  px(x + 1, y + hh - 3, w - 2, 1, edge);                       // 허리띠
-  if (BANDAGED[h.id]) { px(x + 1, y + 5, w - 2, 1, band); px(x + (f > 0 ? 1 : w - 3), y + 6, 2, 1, band); }  // 검은 붕대
-
-  // ----- 발 -----
-  if (h.id === 'yu') { px(x + 1, y + hh - 1, 2, 1, '#e8b84a'); px(x + w - 3, y + hh - 1, 2, 1, '#e8b84a'); }      // 닭발
-  if (h.id === 'jin') { px(x - 1, y + hh - 1, 3, 1, A); px(x + w - 2, y + hh - 1, 3, 1, A); px(x + 1, y + hh - 2, 1, 1, A); px(x + w - 2, y + hh - 2, 1, 1, A); }   // 새 발톱 같은 용의 발
-  if (h.id === 'myo') { px(x - 1, y + hh - 4, w + 2, 2, body); px(x + 1, y + hh - 1, 2, 1, edge); px(x + w - 3, y + hh - 1, 2, 1, edge); }   // 긴 외투 자락 + 토끼 다리
-
-  // ----- 삿갓 -----
-  const hatW = w + 6, hatX = x - 3 + (h.id === 'o' ? (f > 0 ? 4 : -4) : 0), hatY = y - 4;
-  tri(hatX, hatY, hatW, 4, hat);
-  px(hatX, hatY + 3, hatW, 1, hatHi);
-  px(hatX + hatW / 2 - 1, hatY - 1, 2, 1, hat);
-  if (h.id === 'o') px(hatX + 2, hatY + 2, hatW - 4, 1, '#8a8a9a');          // 삿갓의 철판
-  else px(hatX + 2, hatY + 2, hatW - 4, 1, A);                                 // 색 띠
-
-  // ----- 머리 장식 (귀·뿔·볏) -----
-  switch (h.id) {
-    case 'ja':  px(hatX, hatY - 1, 2, 2, body); px(hatX + hatW - 2, hatY - 1, 2, 2, body); px(hatX, hatY - 1, 1, 1, A); px(hatX + hatW - 1, hatY - 1, 1, 1, A); break;
-    case 'chuk': // 삿갓 위로 솟은 소뿔 + 챙에 매달린 화살촉 술 장식
-      px(hatX + 3, hatY - 1, 2, 2, A); px(hatX + 2, hatY - 3, 1, 2, A); px(hatX + hatW - 5, hatY - 1, 2, 2, A); px(hatX + hatW - 3, hatY - 3, 1, 2, A);
-      px(hatX + 2, hatY + 4, 1, 4, edge); px(hatX + 1, hatY + 7, 3, 1, A); px(hatX + hatW - 3, hatY + 4, 1, 3, edge); px(hatX + hatW - 4, hatY + 6, 3, 1, A); break;
-    case 'in':  px(hatX + 2, hatY - 1, 2, 2, body); px(hatX + hatW - 4, hatY - 1, 2, 2, body); px(hatX + 3, hatY - 1, 1, 1, A); px(hatX + hatW - 3, hatY - 1, 1, 1, A); break;
-    case 'myo': // 롭이어처럼 늘어진 토끼 귀 장식
-      px(hatX + 1, hatY + 3, 2, 4, '#0e0a12'); px(hatX + 1, hatY + 7, 2, 3, A);
-      px(hatX + hatW - 3, hatY + 3, 2, 4, '#0e0a12'); px(hatX + hatW - 3, hatY + 7, 2, 3, A);
-      px(x + 1, y + 1, w - 2, 3, '#5a5462'); px(x + 2, y + 2, w - 4, 1, '#6e6878'); break;   // 얼굴을 감싼 회색 목도리
-    case 'jin': // 사슴뿔처럼 갈라진 용 뿔 (삿갓 위로)
-      for (const [sx, dir] of [[hatX + 3, -1], [hatX + hatW - 4, 1]]) {
-        px(sx, hatY - 3, 1, 3, A); px(sx + dir, hatY - 4, 1, 1, A); px(sx + dir * 2, hatY - 5, 1, 1, A);
-        px(sx, hatY - 5, 1, 2, A); px(sx - dir, hatY - 6, 1, 1, A);
-      }
-      break;
-    case 'o':   px(hatX + 3, hatY - 2, 1, 2, body); px(hatX + hatW - 4, hatY - 2, 1, 2, body); break;   // 말 귀
-    case 'mi':  // 둥글게 말린 양 뿔
-      for (const sx of [hatX - 2, hatX + hatW - 1]) { px(sx, hatY + 2, 3, 3, A); px(sx + 1, hatY + 3, 1, 1, body); }
-      for (let i = 0; i < w; i += 2) px(x + i, y + 4, 2, 1, '#f4ecd8');      // 양털 옷깃
-      break;
-    case 'sin': px(hatX + 1, hatY + 3, 1, 2, '#c08850'); px(hatX + hatW - 2, hatY + 3, 1, 2, '#c08850'); break;   // 원숭이 귀
-    case 'yu':  // 삿갓 위로 삐죽삐죽 솟은 붉은 깃털 볏 + 갈색 깃털 망토 끝단
-      px(hatX + hatW / 2 - 4, hatY - 2, 1, 2, A); px(hatX + hatW / 2 - 2, hatY - 4, 1, 4, A); px(hatX + hatW / 2, hatY - 5, 2, 5, A);
-      px(hatX + hatW / 2 + 2, hatY - 3, 1, 3, '#b02020'); px(hatX + hatW / 2 + 3, hatY - 2, 1, 2, A);
-      for (let i = 0; i < w; i += 2) px(x + i, y + hh - 3, 1, 2, '#4a3428'); break;
-    case 'sul': px(hatX, hatY + 3, 2, 3, edge); px(hatX + hatW - 2, hatY + 3, 2, 3, edge); px(x + 1, y + 3, w - 2, 1, A); break;   // 늘어진 개 귀 + 목줄
-    case 'hae': px(hatX + 2, hatY + 3, 2, 2, '#e88a9a'); px(hatX + hatW - 4, hatY + 3, 2, 2, '#e88a9a'); break;   // 돼지 귀
-    case 'sa':  // 보라색 목도리와 등 뒤로 휘날리는 끝자락
-      px(x + 1, y + 2, w - 2, 2, A); px(x + 2, y + 4, 1, 4, A);
-      px(back + (f > 0 ? -3 : 0), y + 2 + sway, 3, 1, A); px(back + (f > 0 ? -5 : 2), y + 3 - sway, 3, 1, A); break;
+  // 삿갓 본체: 원뿔 모양, 짚 결, 해진 챙
+  vPath(HK.hat, () => { ctx.moveTo(-hw, by + 0.6); ctx.quadraticCurveTo(-hw * 0.45, by - 2.4, 0, by - 5.6); ctx.quadraticCurveTo(hw * 0.45, by - 2.4, hw, by + 0.6); ctx.quadraticCurveTo(0, by - 0.4, -hw, by + 0.6); });
+  for (let i = -3; i <= 3; i++) vLine(HK.straw, 0.25, [0, by - 5.3, i * hw / 3.3, by + 0.1 - Math.abs(i) * 0.1]);
+  vLine(HK.hatDark, 0.5, [-hw + 0.3, by + 0.5, hw - 0.3, by + 0.5]);
+  for (let i = -hw + 1.5; i < hw; i += 2.3) vLine(HK.hatDark, 0.3, [i, by + 0.6, i + 0.4, by + 1.4]);   // 해진 챙 끝
+  vCircle(HK.hatDark, 0, by - 5.4, 0.6);
+  // 삿갓 장식 (앞쪽)
+  const cord = id === 'o' ? HK.metal : A;
+  vLine(cord, id === 'o' ? 0.9 : 0.4, [-hw * 0.62, by - 1, hw * 0.62, by - 1]);    // 오는 철판, 나머지는 색 끈
+  switch (id) {
+    case 'chuk': for (const s of [-1, 1]) { vLine('#4a4035', 0.3, [s * (hw - 1.2), by + 0.6, s * (hw - 1.2), by + 3.6]); vPath(A, () => { ctx.moveTo(s * (hw - 1.2), by + 4.6); ctx.lineTo(s * (hw - 1.9), by + 3.5); ctx.lineTo(s * (hw - 0.5), by + 3.5); ctx.closePath(); }); } break;
+    case 'myo':  for (const s of [-1, 1]) { vRound('#1d1a21', s * (hw - 2.2) - 0.9, by, 1.8, 6, 0.8); vRound(A, s * (hw - 2.2) - 0.9, by + 4.2, 1.8, 2.8, 0.8); } break;   // 늘어진 토끼 귀 장식
+    case 'mi':   for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * (hw - 1.6), by + 0.8, 1.6, 0, Math.PI * 2); ctx.strokeStyle = A; ctx.lineWidth = 0.9; ctx.stroke(); vCircle(A, s * (hw - 1.6) + s * 0.4, by + 1.2, 0.5); } break;   // 말린 양 뿔
+    case 'yu':   for (let k = -2; k <= 2; k++) vPath(k % 2 ? '#6e2e2a' : A, () => { ctx.moveTo(k * 1 - 0.8, by - 4.6); ctx.quadraticCurveTo(k * 1.6, by - 8 - (2 - Math.abs(k)) * 1.4, k * 1.3 + 0.8, by - 4.6); ctx.closePath(); }); break;   // 붉은 깃털 볏
+    case 'sul':  for (const s of [-1, 1]) vRound('#1d1a21', s * (hw - 2) - 1, by, 2, 4.4, 1); break;   // 늘어진 개 귀
   }
 
-  // ----- 얼굴 (삿갓 그늘 속에서 빛나는 눈) -----
-  const faceCx = h.id === 'o' ? (f > 0 ? x + w - 3.5 : x + 3.5) : x + w / 2;
-  const blink = ((tick + h.id.length * 41) % 230) < 6;
-  if (h.id === 'myo' || h.id === 'sa' || h.id === 'yu') { if (!blink) px(faceCx + f * (h.id === 'sa' ? 1 : 2), y, 1, 2, A); }   // 삿갓 아래로 보이는 외눈 (묘는 노랑, 사는 보라)
-  else cuteEyes(faceCx, y + 1, f, h.id === 'ja' || h.id === 'sa' ? 1 : 2, blink, h.id === 'jin' ? '#ffd84a' : A);
-  if (h.id === 'jin') {
-    px(faceCx - 3, y + 3, 1, 1, '#ff9aa8'); px(faceCx + 3, y + 3, 1, 1, '#ff9aa8');          // 볼터치 (귀여움)
-    px(front + (f > 0 ? 0 : -3), y + 2, 3, 1, A); px(front + (f > 0 ? 3 : -5), y + 3, 2, 1, A); px(front + (f > 0 ? 4 : -5), y + 4 + Math.round(Math.sin(tick * 0.1)), 1, 2, A);   // 길게 늘어진 용 수염
+  // ===== 5. 얼굴: 삿갓 그늘 속에서 빛나는 눈 =====
+  vRound('rgba(0,0,0,0.38)', L + 0.5, top + 1.4, w - 1, 2.2, 1);
+  const blink = ((tick + id.length * 41) % 230) < 6;
+  const eyeY = top + 2.5, eyeX = R - 3.4;
+  ctx.save();
+  ctx.shadowColor = A; ctx.shadowBlur = 4;
+  const eh = blink ? 0.25 : (id === 'jin' ? 0.95 : 0.75);
+  if (st.oneEye) vPath(A, () => ctx.ellipse(eyeX + 0.6, eyeY, 0.55, eh, 0, 0, Math.PI * 2));
+  else { vPath(id === 'jin' ? '#d9b462' : A, () => ctx.ellipse(eyeX - 1.3, eyeY, 0.5, eh, 0, 0, Math.PI * 2)); vPath(id === 'jin' ? '#d9b462' : A, () => ctx.ellipse(eyeX + 1.3, eyeY, 0.5, eh, 0, 0, Math.PI * 2)); }
+  ctx.restore();
+  if (id === 'jin') {
+    vPath('rgba(214,140,140,0.55)', () => ctx.ellipse(eyeX - 2.6, eyeY + 1.5, 0.8, 0.45, 0, 0, Math.PI * 2));   // 볼터치
+    vPath('rgba(214,140,140,0.55)', () => ctx.ellipse(eyeX + 2.4, eyeY + 1.5, 0.8, 0.45, 0, 0, Math.PI * 2));
+    vCurve(A, 0.35, R - 0.5, eyeY + 1.2, R + 3, eyeY + 0.6 + wind * 0.5, R + 5, eyeY + 3 + wind);           // 용 수염
+    vCurve(A, 0.35, R - 0.5, eyeY + 1.8, R + 2.4, eyeY + 2.8, R + 3.6, eyeY + 5 + wind * 0.6);
   }
-  if (h.id === 'hae') { px(front - (f > 0 ? 3 : 0), y + 3, 3, 2, A); px(front - (f > 0 ? 2 : 1), y + 4, 1, 1, '#7a3a48'); }   // 돼지 코
+  if (id === 'hae') { vRound(A, R - 1.2, eyeY + 1.2, 2.4, 2, 0.8); vCircle('#6a4a50', R + 0.2, eyeY + 2.1, 0.3); vCircle('#6a4a50', R + 0.9, eyeY + 2.1, 0.3); }   // 돼지 코
 
-  // ----- 무기 (손 앞쪽) -----
-  const hx = front + (f > 0 ? 1 : -2);
-  switch (h.id) {
-    case 'ja':   px(hx, y + 5, 2, 1, '#c8d0d8'); break;
-    case 'chuk': // 아래로 늘어뜨린 가시 철퇴
-      px(hx, y + 3, 1, 6, '#4a3a2a'); blob(hx - 2, y + 8, 5, 5, '#3a3040');
-      px(hx, y + 7, 1, 1, '#c8c8d0'); px(hx - 3, y + 10, 1, 1, '#c8c8d0'); px(hx + 3, y + 10, 1, 1, '#c8c8d0'); px(hx, y + 13, 1, 1, '#c8c8d0'); break;
-    case 'in':   px(hx, y + 2, 1, 6, '#d8dce8'); break;
-    case 'myo':  // 거대한 대직검: 손잡이는 검고, 날 끝으로 갈수록 노랗게
-      px(hx, y + 3, 1, 3, '#0e0a12'); px(hx - 1, y + 3, 3, 1, '#3a3442');
-      px(hx, y + 6, 2, 3, '#3a3442'); px(hx, y + 9, 2, 2, '#8a7a30'); px(hx, y + 11, 2, 3, A); break;
-    case 'jin':  { const oy2 = y + 5 + Math.round(Math.sin(tick * 0.08) * 1.5); blob(hx - 1 + f, oy2, 5, 5, '#ffe8a0'); px(hx + f, oy2 + 1, 2, 1, '#fff'); px(hx + 1 + f, oy2 + 3, 1, 1, '#ffb04a'); break; }   // 여의주
-    case 'sa':   // 긴 창: 자루는 어둡고, 양 끝 날은 보라색으로 갈라짐
-      px(hx, y - 3, 1, 15, '#3a2e40'); px(hx, y - 6, 1, 3, A); px(hx + f, y - 5, 1, 1, A); px(hx - f, y - 7, 1, 1, A);
-      px(hx, y + 12, 1, 2, A); px(hx - f, y + 13, 1, 1, A);
-      px(front + (f > 0 ? 0 : -3), y + 6, 3, 1, '#5a4a5a'); px(front + (f > 0 ? 2 : -3), y + 5, 1, 1, '#7a6a7a'); break;   // 붕대 감긴 뱀 팔
-    case 'o':    px(hx, y - 4, 1, 12, '#6a5a4a'); px(hx - (f > 0 ? 0 : 1), y - 5, 2, 3, '#d8dce8'); break;   // 월도
-    case 'mi':   px(hx, y + 4, 1, 4, '#8a6a3a'); px(hx - f, y + 4, 2, 1, '#8a6a3a'); break;        // 톤파
-    case 'sin':  // 어깨에 비스듬히 멘 긴 봉 (양 끝 금테)
-      for (let i = 0; i < 16; i++) px(hx - f * 4 + f * i * 0.6, y + 10 - i, 1, 1, i === 0 || i === 15 ? '#ffd84a' : '#5a3a22'); break;
-    case 'yu':   px(hx, y + 5, 1, 2, '#5a3a2a'); if (h.burnT > 0) { px(hx, y - 2, 1, 7, tick % 4 < 2 ? '#ff3a3a' : '#ffb04a'); } break;   // 혈염도 (불이 붙으면 칼날이 생김)
-    case 'sul':  px(hx, y + 4, 2, 1, '#d8dce8'); px(hx + f * 2, y + 3, 1, 1, '#d8dce8'); break;
-    case 'hae':  px(hx, y - 1, 1, 10, '#6a4a2a'); px(hx - 1, y - 2, 3, 1, '#9a9aa8'); break;
+  // ===== 6. 무기 (몸 앞쪽) =====
+  const hx = R + 0.8, hy = -4;
+  switch (id) {
+    case 'ja':   vLine(HK.steel, 0.5, [hx, hy, hx + 2.6, hy - 0.8]); break;
+    case 'chuk': vLine(HK.wood, 0.9, [hx, hy - 1, hx + 0.6, hy + 2.5]);                                         // 가시 철퇴
+                 vCircle('#3d3843', hx + 0.8, hy + 4, 2);
+                 for (let a = 0; a < 6; a++) vLine(HK.steel, 0.4, [hx + 0.8 + Math.cos(a) * 1.8, hy + 4 + Math.sin(a) * 1.8, hx + 0.8 + Math.cos(a) * 2.8, hy + 4 + Math.sin(a) * 2.8]); break;
+    case 'in':   vLine(HK.steel, 0.5, [hx, hy, hx + 1.2, hy - 5]); vLine(HK.steel, 0.5, [hx - 1, hy + 0.5, hx + 2.6, hy - 3]); break;
+    case 'jin': { const oy2 = top + 5 + Math.sin(t * 0.7) * 1.2;                                               // 여의주
+                  ctx.save(); ctx.shadowColor = '#e8d09a'; ctx.shadowBlur = 5;
+                  const g = ctx.createRadialGradient(hx + 2.4, oy2 - 0.6, 0.2, hx + 3, oy2, 2);
+                  g.addColorStop(0, '#fff6dc'); g.addColorStop(1, '#c8a868');
+                  vCircle(g, hx + 3, oy2, 1.8); ctx.restore(); break; }
+    case 'sa':   vLine('#3a3040', 0.5, [hx + 0.6, top - 4, hx + 0.6, 0]);                                          // 긴 창
+                 vPath(A, () => { ctx.moveTo(hx + 0.6, top - 9); ctx.lineTo(hx + 1.6, top - 6.5); ctx.lineTo(hx + 0.9, top - 5.8); ctx.lineTo(hx + 1.4, top - 4.2); ctx.lineTo(hx + 0.1, top - 4); ctx.closePath(); }); break;
+    case 'myo':  break;
+    case 'o':    vLine(HK.wood, 0.55, [hx + 0.6, top - 4, hx + 0.6, 0]);                                           // 월도
+                 vPath(HK.steel, () => { ctx.moveTo(hx + 0.6, top - 4); ctx.quadraticCurveTo(hx + 4, top - 6, hx + 2.6, top - 9.5); ctx.quadraticCurveTo(hx + 1.6, top - 6.5, hx + 0.6, top - 6.4); ctx.closePath(); }); break;
+    case 'mi':   vLine(HK.wood, 0.8, [hx - 0.5, hy - 0.5, hx + 3, hy - 0.5]); vLine(HK.wood, 0.8, [hx + 0.6, hy - 0.5, hx + 0.6, hy + 1.6]); break;   // 톤파
+    case 'sin':  vLine('#5a3e28', 0.7, [L - 3, -1, R + 3, top - 5]); vCircle('#c8a050', L - 3, -1, 0.6); vCircle('#c8a050', R + 3, top - 5, 0.6); break;   // 어깨에 멘 긴 봉
+    case 'yu':   vLine('#4a3a30', 0.7, [hx, hy, hx + 0.8, hy - 1.6]);                                             // 혈염도 (불이 붙으면 칼날이 생김)
+                 if (h.burnT > 0) { ctx.save(); ctx.shadowColor = '#d0503a'; ctx.shadowBlur = 5; vLine(tick % 6 < 3 ? '#c8503e' : '#d8884a', 0.9, [hx + 0.8, hy - 1.6, hx + 2.8, hy - 7]); ctx.restore(); } break;
+    case 'sul':  vLine(HK.steel, 0.45, [hx, hy, hx + 2, hy - 1.5, hx + 3, hy - 0.5]); break;
+    case 'hae':  vLine(HK.wood, 0.7, [hx + 0.5, top - 2, hx + 0.5, 0]); for (let k = 0; k < 4; k++) vLine(HK.metal, 0.35, [hx - 0.6 + k * 0.8, top - 2, hx - 0.6 + k * 0.8, top - 3.6]); break;
   }
 
-  // 공격 효과
+  // 맞았을 때 하얗게 번쩍임
+  if (h.hurtT > 0) { ctx.globalAlpha = 0.6; vRound('#ffffff', L, top, w, hh, 1.6); ctx.globalAlpha = 1; }
+  // 공격 궤적
   if (h.atkFx > 0) {
-    ctx.globalAlpha = h.atkFx / 10;
-    for (let i = 0; i < 5; i++) px(front + f * (2 + i), y - 1 + i * 2, 2, 2, A);
+    ctx.globalAlpha = h.atkFx / 10 * 0.8;
+    ctx.beginPath(); ctx.arc(R, top + hh / 2, 6, -1.1, 1.1); ctx.strokeStyle = '#e8e0d0'; ctx.lineWidth = 0.8; ctx.stroke();
     ctx.globalAlpha = 1;
   }
+  ctx.restore();
 }
 
 function drawEnemy(e) {
