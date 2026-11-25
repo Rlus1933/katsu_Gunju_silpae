@@ -1644,38 +1644,72 @@ function drawKatsu(x, y, face, rank, o = {}) {
 
   // ----- 뒤쪽: 망토, 꽁지머리, 천의 끝자락 -----
   if (has('cape')) vRibbon(C.redDark, L + 1, top + 2.5, L - 3, top + 5 + wind, L - 5.5, -0.6, 3, 2.2);
-  vRibbon(C.hair, L + 2.2, top + 0.2, L - 2.6, top - 3 + wind * 0.3, L - 5.2, top + 5.6 - wind, 2.4, 0.7);   // 꽁지머리
-  vRibbon(C.hairHi, L + 1.8, top - 0.3, L - 2, top - 2.4 + wind * 0.3, L - 4.2, top + 3.6 - wind, 0.4, 0.15);
-  vRibbon(has('scarf') ? C.red : wrap, L + 1, sy + 1.2, L - 2.5, sy + 0.4 + wind, L - 5, sy + 1.6 - wind, Math.max(1.6, -sy * 0.55), 0.7);   // 천 끝자락
+  // 꽁지머리: 뒤통수에서 묶어 뒤쪽으로 풍성하게 흘러내림 (세 가닥을 겹쳐 숱이 많아 보이게)
+  vRibbon('#1f2131', L + 1, top + 2.6, L - 3.2, top + 3.6 + wind * 0.4, L - 6.6, top + 7.6 - wind, 3, 1.4);      // 아래쪽 가닥 (그늘)
+  vRibbon(C.hair, L + 1, top + 1.6, L - 3.6, top + 1.4 + wind * 0.3, L - 7.8, top + 5.4 - wind, 4.8, 1.8);       // 큰 머리 덩어리
+  vRibbon(C.hair, L + 1, top + 0.6, L - 3, top - 0.4 + wind * 0.2, L - 6.4, top + 2.6 - wind * 0.6, 2.6, 1.2);   // 위쪽 가닥
+  vRibbon(C.hairHi, L + 0.4, top + 1, L - 3.4, top + 0.6 + wind * 0.3, L - 6.8, top + 3.8 - wind, 0.5, 0.2);     // 윤기
+  // 천 끝자락 (목도리를 얻으면 두꺼운 붉은 끝자락 두 갈래 + 술 장식)
+  const tw = Math.max(1.6, -sy * 0.55);
+  if (has('scarf')) {
+    vRibbon(C.redDark, L + 1, sy + 2.2, L - 2.6, sy + 3.2 - wind, L - 5, sy + 4.2 + wind * 0.8, tw * 0.9, tw * 0.6);
+    vRibbon(C.red, L + 1, sy + 1.2, L - 3, sy + 0.4 + wind, L - 6.2, sy + 1.6 - wind, tw * 1.1, tw * 0.7);
+    for (let k = -1; k <= 1; k++) vLine(C.redDark, 0.3, [L - 6.2, sy + 1.6 - wind + k * 0.45, L - 7.2, sy + 1.8 - wind + k * 0.6]);   // 끝자락 술
+  } else vRibbon(wrap, L + 1, sy + 1.2, L - 2.5, sy + 0.4 + wind, L - 5, sy + 1.6 - wind, tw, 0.7);
 
   // ----- 몸 (흑수와 같은 검은 정사각형) -----
   vRound(HK.body, L, top, w, hh, 1.6);
   vRound(HK.shade, L, top, 1.6, hh, 1.2);
   vLine(HK.rim, 0.35, [L + 2, top + 0.5, R - 1, top + 0.5]);
+  // 머리 위쪽을 덮는 머리숱 (뒤쪽으로 쓸어 넘긴 모양)
+  vPath(C.hair, () => {
+    ctx.moveTo(R - 1.2, top - 0.2); ctx.quadraticCurveTo(0, top - 1.6, L - 0.6, top + 0.4);
+    ctx.quadraticCurveTo(L - 1, top + 2.6, L + 0.4, top + 3.4); ctx.quadraticCurveTo(L + 1.6, top + 1.4, R - 1.2, top + 0.8); ctx.closePath();
+  });
+  vCurve(C.hairHi, 0.35, R - 2, top - 0.3, 0, top - 1, L + 0.2, top + 0.6);
   // 머리를 묶은 끈 (처음엔 낡은 끈, 이후 붉은 끈)
-  vRound(has('ribbon') ? C.red : '#4a4038', L + 1, top - 0.9, 1.8, 1.6, 0.6);
-  if (has('pin')) { vLine(C.gold, 0.45, [L + 1.4, top - 0.3, L + 4.4, top - 2.2]); vCircle(C.gold, L + 4.6, top - 2.3, 0.5); }   // 금 비녀
+  vRound(has('ribbon') ? C.red : '#4a4038', L - 0.6, top + 0.4, 1.6, 2, 0.6);
+  if (has('pin')) { vLine(C.gold, 0.45, [L - 1.4, top + 2.6, L + 1.2, top - 1.2]); vCircle(C.gold, L + 1.3, top - 1.4, 0.5); }   // 금 비녀 (묶은 곳에 꽂음)
   if (has('crown')) {
     vPath(C.gold, () => { ctx.moveTo(-2.4, top + 0.2); ctx.lineTo(-2.4, top - 2); ctx.lineTo(-1.2, top - 0.9); ctx.lineTo(0, top - 2.6); ctx.lineTo(1.2, top - 0.9); ctx.lineTo(2.4, top - 2); ctx.lineTo(2.4, top + 0.2); ctx.closePath(); });
   }
 
   // ----- 아래를 감싸는 천 -----
-  vRound(wrap, L - 0.5, sy, w + 1, -sy + 0.2, 1.8);
-  vLine('rgba(255,255,255,0.1)', 0.35, [L + 0.6, sy + 0.6, R - 0.6, sy + 0.6]);
-  vLine('rgba(0,0,0,0.25)', 0.45, [L + 0.4, sy + 2.3, R - 0.4, sy + 2.1]);
-  if (has('robe')) vLine(C.red, 0.35, [L + 0.2, -0.5, R - 0.2, -0.5]);                       // 겉옷 아랫단의 붉은 선
-  if (has('scarf')) vRound(C.red, L - 0.6, sy - 0.3, w + 1.2, 1.7, 0.8);                     // 붉은 목도리
+  if (has('scarf')) {
+    // 두꺼운 붉은 목도리: 위는 밝고 아래는 어두운 천, 감긴 주름, 짠 결, 앞쪽 매듭
+    vRound(C.robe, L - 0.2, -1.2, w + 0.4, 1.4, 0.8);                                         // 아래로 살짝 보이는 검은 겉옷
+    const sg = ctx.createLinearGradient(0, sy - 0.4, 0, -0.6);
+    sg.addColorStop(0, '#b54a46'); sg.addColorStop(0.55, C.red); sg.addColorStop(1, '#5e2224');
+    vRound(sg, L - 0.6, sy - 0.4, w + 1.2, -sy - 0.4, 1.8);
+    ctx.save(); ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(L - 0.6, sy - 0.4, w + 1.2, -sy - 0.4, 1.8); else ctx.rect(L - 0.6, sy - 0.4, w + 1.2, -sy - 0.4); ctx.clip();
+    for (let i = L - 3; i < R + 2; i += 1.3) vLine('rgba(40,10,12,0.09)', 0.16, [i, sy - 0.4, i + 1.2, -0.6]);   // 짠 결 (은은한 사선)
+    vCurve('rgba(40,10,12,0.45)', 0.4, L - 0.6, sy + 1.4, 0, sy + 2.2, R + 0.6, sy + 1.2);       // 감긴 주름
+    vCurve('rgba(255,210,200,0.22)', 0.35, L - 0.6, sy + 0.4, 0, sy + 1, R + 0.6, sy + 0.2);     // 윗단의 빛
+    ctx.restore();
+    vRound('#7e2c2e', R - 3.4, sy - 0.2, 2.2, -sy - 0.6, 0.8);                                // 매듭
+    vLine('rgba(255,210,200,0.25)', 0.3, [R - 3, sy + 0.4, R - 2.6, -1.2]);
+  } else {
+    vRound(wrap, L - 0.5, sy, w + 1, -sy + 0.2, 1.8);
+    vLine('rgba(255,255,255,0.1)', 0.35, [L + 0.6, sy + 0.6, R - 0.6, sy + 0.6]);
+    vLine('rgba(0,0,0,0.25)', 0.45, [L + 0.4, sy + 2.3, R - 0.4, sy + 2.1]);
+    if (has('robe')) vLine(C.red, 0.35, [L + 0.2, -0.5, R - 0.2, -0.5]);                     // 겉옷 아랫단의 붉은 선
+  }
 
   // ----- 눈: 가운데에서 빛남. 붉은 천 띠를 얻으면 한쪽이 가려져 외눈 -----
   const blink = (tick % 210) < 6;
   const eyeY = -hh / 2 - 0.6, gap = Math.max(1.5, w * 0.17), eh = blink ? 0.25 : 0.9;
   ctx.save(); ctx.shadowColor = C.eye; ctx.shadowBlur = 4;
-  if (has('blindfold')) vPath(C.eye, () => ctx.ellipse(gap * 0.6, eyeY, 0.6, eh, 0, 0, Math.PI * 2));
+  if (has('blindfold')) vPath(C.eye, () => ctx.ellipse(gap, eyeY + 0.6, 0.6, eh, 0, 0, Math.PI * 2));
   else for (const s2 of [-1, 1]) vPath(C.eye, () => ctx.ellipse(s2 * gap, eyeY, 0.6, eh, 0, 0, Math.PI * 2));
   ctx.restore();
   if (has('blindfold')) {
-    vPath(C.red, () => { ctx.moveTo(L, eyeY - 1.6); ctx.lineTo(-0.2, eyeY - 0.9); ctx.lineTo(-0.4, eyeY + 0.8); ctx.lineTo(L, eyeY + 0.4); ctx.closePath(); });
-    vRibbon(C.red, L + 0.2, eyeY - 0.6, L - 1.8, eyeY - 0.2 + wind, L - 3.2, eyeY + 1.8 - wind, 0.8, 0.35);
+    // 앞쪽 위(이마)에서 뒤쪽 아래로 비스듬히 내려오는 천. 뒤쪽 눈을 덮음
+    ctx.save(); ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(L, top, w, hh, 1.6); else ctx.rect(L, top, w, hh); ctx.clip();
+    vPath(C.red, () => { ctx.moveTo(R + 0.4, top - 0.2); ctx.lineTo(R + 0.4, top + 1.6); ctx.lineTo(L - 0.4, eyeY + 2.9); ctx.lineTo(L - 0.4, eyeY + 0.9); ctx.closePath(); });
+    vLine('rgba(255,210,200,0.25)', 0.3, [R + 0.4, top + 0.1, L - 0.4, eyeY + 1.2]);                // 위쪽 가장자리의 빛
+    vLine(C.redDark, 0.3, [R + 0.4, top + 1.3, L - 0.4, eyeY + 2.6]);                                // 아래쪽 가장자리의 그늘
+    ctx.restore();
+    vRibbon(C.red, L + 0.2, eyeY + 2, L - 1.6, eyeY + 2.8 + wind, L - 3, eyeY + 4.8 - wind, 1, 0.4);   // 뒤로 늘어진 끝
   }
 
   if (o.flash) { ctx.globalAlpha = 0.6; vRound('#ffffff', L, top, w, hh, 1.6); ctx.globalAlpha = 1; }
