@@ -18,6 +18,8 @@ const WORDS = {
   all: /(모두|다들|전원|전부|너희|흑수들|다\s?같이|모든)/,
   priority: /(우선|먼저|최우선|부터)/,
   transform: /(흑수화|변신|본모습|비장의)/,
+  rest: /(나머지|남은\s?흑수|남은\s?애들|남는|싸우지\s?않|안\s?싸우|쉬고\s?있|쉬는|놀고\s?있|노는|한가한|일\s?없는|할\s?일\s?없|대기\s?중)/,
+  carry: /(데려다|데려가|데려\s?가|업어|업고|넘겨\s?줘|넘겨줘|태워\s?줘|옮겨\s?줘|건너\s?줘)/,
   fetch: /(주워|줍|주어\s?와|가져와|가져\s?와|챙겨|수집|모아\s?와|상자.{0,3}열|열어\s?와|보물|보상|흑수환)/,
 };
 // 방향 낱말
@@ -57,6 +59,16 @@ const NAME_BLACKLIST = {
   양: ['쪽'], 개: ['의'], 용: ['서'], 서: ['쪽', '둘'],
 };
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// 같은 뜻의 여러 표현을 하나로 맞춤 (예: "왼쪽 상단" → "왼쪽 위", "첫 번째" → "1번")
+const SYNONYMS = [
+  [/좌상단|좌측\s?상단|왼쪽\s?상단|왼편\s?위/g, '왼쪽 위'], [/좌하단|좌측\s?하단|왼쪽\s?하단|왼편\s?아래/g, '왼쪽 아래'],
+  [/우상단|우측\s?상단|오른쪽\s?상단|오른편\s?위/g, '오른쪽 위'], [/우하단|우측\s?하단|오른쪽\s?하단|오른편\s?아래/g, '오른쪽 아래'],
+  [/상단|윗부분|위편/g, '위'], [/하단|아랫부분|아래편/g, '아래'], [/좌측/g, '왼쪽'], [/우측/g, '오른쪽'],
+  [/윗쪽/g, '위쪽'], [/아랫쪽/g, '아래쪽'], [/윗층/g, '위층'], [/아랫층/g, '아래층'],
+  [/첫\s?번째|첫째/g, '1번'], [/두\s?번째|둘째/g, '2번'], [/세\s?번째|셋째/g, '3번'], [/네\s?번째|넷째/g, '4번'], [/(\d)\s+번/g, '$1번'],
+];
+function normalizeText(t) { for (const [re, to] of SYNONYMS) t = t.replace(re, to); return t; }
 
 /* ---------- 2. 이름 표시 ---------- */
 // 흑수 이름 표시 (예: 흑수 - 진)
@@ -115,6 +127,11 @@ function parseClause(text) {
   const c = { raw: text, who: findNames(text), all: WORDS.all.test(text), act: null, dir: null, zone: null, tag: null, type: null, pick: null, prio: WORDS.priority.test(text) };
   c.zone = findStageZone(text);
   if (!c.zone) for (const [d, re] of DIRS) if (re.test(text)) { c.dir = d; break; }
+  if (['left', 'right', 'front', 'back'].includes(c.dir)) {          // "왼쪽 위", "오른쪽 아래"처럼 위아래가 함께 있으면
+    if (/(위층|위쪽|위에|위로|위를|위의|위\s|위$|상층)/.test(text)) c.dirV = 'up';
+    else if (/(아래|밑|하층|아랫)/.test(text)) c.dirV = 'down';
+  }
+  c.rest = WORDS.rest.test(text);
   for (const [t, re] of TAG_WORDS) if (re.test(text)) { c.tag = t; break; }
   for (const [t, re] of TYPE_WORDS) if (re.test(text)) { c.type = t; break; }
   for (const [p, re] of PICK_WORDS) if (re.test(text)) { c.pick = p; break; }
@@ -123,7 +140,8 @@ function parseClause(text) {
   if (c.tag === 'flying' && !atk && !c.type && /(하늘|공중)/.test(text) && !/박쥐|날아|날짐승/.test(text)) { c.tag = null; if (!c.zone && !c.dir) c.dir = 'up'; }
 
   c.transform = WORDS.transform.test(text);
-  if (WORDS.fetch.test(text) && !atk) c.act = 'fetch';                          // "보물 주워 와", "상자 열어 와"
+  if (WORDS.carry.test(text)) c.act = 'carry';                                    // "묘, 나를 벽 너머로 데려다 줘"
+  else if (WORDS.fetch.test(text) && !atk) c.act = 'fetch';                          // "보물 주워 와", "상자 열어 와"
   else if (/호위/.test(text) || ((WORDS.hold.test(text) || atk) && (WORDS.guardMe.test(text) || text.includes(HERO)))) c.act = 'guard';   // "나를 호위하며 싸워", "호위해"   // "나를 지켜", "(이름) 지켜"
   else if (WORDS.wait.test(text)) c.act = 'wait';
   else if (WORDS.follow.test(text)) c.act = 'follow';
@@ -192,7 +210,7 @@ function findStandAbove(px, py) {
 }
 
 // 방향(왼쪽, 위 등) 또는 맵 구역을 실제 사각형 영역과 서 있을 위치로 바꾸기
-function resolveZone(dir, zone) {
+function resolveZone(dir, zone, dirV) {
   const K = katsu;
   const kx = K.x + K.w / 2, ky = K.y + K.h;
   if (zone) {
@@ -212,6 +230,13 @@ function resolveZone(dir, zone) {
     case 'down':  rect = { x: kx - 150, y: ky + 4, w: 300, h: 150 }; anchor = findStand(kx, ky + 12, 20); break;
     default:      rect = { x: kx - 60, y: ky - 60, w: 120, h: 80 }; anchor = { x: kx, y: ky }; break;
   }
+  // 왼쪽 위 / 오른쪽 아래처럼 위아래가 함께 오면 그쪽 절반만
+  if (dirV && (dir === 'left' || dir === 'right')) {
+    const sx = dir === 'left' ? -1 : 1;
+    if (dirV === 'up') { rect.y = ky - 160; rect.h = 140; anchor = findStandAbove(kx + sx * 48, ky) || anchor; }
+    else { rect.y = ky + 4; rect.h = 160; anchor = findStand(kx + sx * 56, ky + 12, 20) || anchor; }
+    return { name: `${DIR_NAME[dir]} ${DIR_NAME[dirV].replace('쪽', '')}`, rect, anchor: anchor || { x: kx, y: ky } };
+  }
   return { name: DIR_NAME[dir] || '그곳', rect, anchor: anchor || { x: kx, y: ky } };
 }
 
@@ -223,12 +248,13 @@ function makeFilter(c) {
   if (dir === 'front') dir = K.face > 0 ? 'right' : 'left';
   if (dir === 'back') dir = K.face > 0 ? 'left' : 'right';
   if (['left', 'right', 'up', 'down'].includes(dir)) f.side = dir;
+  if (c.dirV) f.side2 = c.dirV;
   if (c.zone) { const z = resolveZone(null, c.zone); f.rect = z.rect; f.zoneName = z.name; }
   if (f.rect || f.type) f.range = 99999;
   // 사람이 읽는 설명
   const bits = [];
   if (f.zoneName) bits.push(f.zoneName);
-  if (f.side) bits.push(DIR_NAME[f.side]);
+  if (f.side) bits.push(DIR_NAME[f.side] + (f.side2 ? ' ' + DIR_NAME[f.side2].replace('쪽', '') : ''));
   if (f.type) bits.push(ENEMY[f.type].name);
   else if (f.tag) bits.push(TAG_NAME[f.tag]);
   else if (c.pick === 'weakest') bits.push('약한 적');
@@ -249,6 +275,8 @@ function enemyMatches(e, f) {
   if (f.side === 'right' && cx < f.pivot.x + 4) return false;
   if (f.side === 'up' && cy > f.pivot.y - 18) return false;
   if (f.side === 'down' && cy < f.pivot.y + 10) return false;
+  if (f.side2 === 'up' && cy > f.pivot.y - 18) return false;
+  if (f.side2 === 'down' && cy < f.pivot.y + 10) return false;
   if (f.type && e.type !== f.type) return false;
   if (f.tag && !enemyTags(e).includes(f.tag)) return false;
   if (Math.hypot(cx - f.pivot.x, cy - f.pivot.y) > f.range) return false;
@@ -282,7 +310,9 @@ function pickBest(cands, targets, n) {
 /* ---------- 6. 명령 실행 ---------- */
 const ORDER_LABEL = { follow: '따라가기', guard: '{이름} 호위', wait: '대기', free: '자유 전투', fetch: '보상 줍기' };
 
+let assignedNow = null;
 function giveOrder(h, order) {
+  if (assignedNow) assignedNow.add(h);
   order.cmd = true;                       // 주인공이 직접 내린 명령 표시
   h.order = order;
   h.target = null;
@@ -309,7 +339,7 @@ function executeCommand(text) {
   text = text.trim();
   if (!text) return false;
   chatLog(HERO, text, '#ffe8a0');
-  const clauses = parseCommand(text);
+  const clauses = parseCommand(normalizeText(text));
   const missing = findMissingNames(text);
   if (missing.length && !clauses.some(c => c.who.length)) {
     chatLog('안내', `${missing.map(id => '흑수 - ' + HEUKSU[id].sign).join(', ')}은(는) 아직 동료가 아니에요.`, '#a89cb8');
@@ -336,6 +366,8 @@ function executeCommand(text) {
   }
 
   const avail = () => world.heuksu.filter(h => h.down <= 0);
+  const assigned = new Set();                       // 이번 명령에서 이미 일을 받은 흑수
+  assignedNow = assigned;
   let applied = false;
   for (const c of orders) {
     // 누구에게 시킬지 정하기
@@ -344,7 +376,13 @@ function executeCommand(text) {
     downed.forEach(h => chatLog('안내', `${heuksuName(h.id)}은(는) 쓰러져 있어 움직일 수 없어요.`, '#a89cb8'));
     who = who.filter(h => h.down <= 0);
     if (c.all) who = avail();
-    const auto = !c.who.length && !c.all;
+    // "나머지 / 싸우지 않는 흑수": 지금 싸우거나 다른 일을 하는 흑수와, 이 명령에서 이미 일을 받은 흑수는 뺌
+    if (c.rest && !c.who.length) {
+      const busy = h => assigned.has(h) || (h.order.cmd && ['hunt', 'hold', 'free', 'fetch'].includes(h.order.type));
+      who = avail().filter(h => !busy(h));
+      if (!who.length) { chatLog('안내', '지금 쉬고 있는 흑수가 없어요.', '#a89cb8'); continue; }
+    }
+    const auto = !c.who.length && !c.all && !c.rest;
 
     // 흑수화: 비장의 수단. 10초 동안 크게 강해짐 (흑수마다 60초에 한 번)
     if (c.transform) {
@@ -354,6 +392,26 @@ function executeCommand(text) {
       ok.forEach(h => { h.transT = 600; h.transCd = 3600; smoke(cxOf(h), cyOf(h)); burst(cxOf(h), cyOf(h), HEUKSU[h.id].accent, 16, 2); });
       if (ok.length) { chatLog('안내', `${ok.map(h => HEUKSU[h.id].sign).join('·')} 흑수화! 10초 동안 공격력 ×1.5, 속도 ×1.3`, '#ffb04a'); sfx.boom(); applied = true; }
       if (c.act === 'transform') continue;
+    }
+    if (c.act === 'carry') {
+      // 업어 넘기기: 묘만 할 수 있음
+      const myo = world.heuksu.find(h => h.id === 'myo');
+      const others = who.filter(h => h.id !== 'myo');
+      if (others.length && !who.some(h => h.id === 'myo')) { chatLog('안내', `벽을 업고 뛰어넘는 일은 묘만 할 수 있어요. "묘, 나를 벽 너머로 데려다 줘"`, '#a89cb8'); continue; }
+      if (!myo) { chatLog('안내', '벽을 업고 뛰어넘을 수 있는 묘(토끼)가 아직 동료가 아니에요.', '#a89cb8'); continue; }
+      if (myo.down > 0) { chatLog('안내', '묘가 쓰러져 있어 지금은 업어 줄 수 없어요.', '#a89cb8'); continue; }
+      if (world.carry) continue;
+      let dir = c.dir;
+      if (dir === 'front' || !dir || dir === 'here' || dir === 'center') dir = katsu.face > 0 ? 'right' : 'left';
+      if (dir === 'back') dir = katsu.face > 0 ? 'left' : 'right';
+      const tgt = carryTarget(dir === 'up' ? 'up' : dir === 'left' ? -1 : 1);
+      if (!tgt) { chatLog(heuksuName('myo'), '...그쪽엔 내려설 데가 없어.', HEUKSU.myo.accent); continue; }
+      giveOrder(myo, { type: 'follow', label: ORDER_LABEL.follow });
+      myo.order.cmd = false;
+      startCarry(myo, tgt);
+      chatLog(heuksuName('myo'), pick(['꽉 잡아!', '폴짝, 넘어간다!', '업혀, 금방이야.']), HEUKSU.myo.accent);
+      applied = true;
+      continue;
     }
     if (c.act === 'fetch') {
       let dir = c.dir;
@@ -411,7 +469,7 @@ function executeCommand(text) {
         applied = applied || pair.length > 0;
         continue;
       }
-      const z = resolveZone(c.dir || 'here', c.zone);
+      const z = resolveZone(c.dir || 'here', c.zone, c.dirV);
       if (auto) {
         const inZone = world.enemies.filter(e => enemyMatches(e, { pivot: { x: 0, y: 0 }, rect: z.rect, range: 99999 }));
         const n = inZone.length > 4 ? 2 : 1;

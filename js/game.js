@@ -183,8 +183,9 @@ function closeChat() {
 }
 chatInput.addEventListener('keydown', e => {
   if (e.isComposing) return;               // 한글 조합 중인 엔터는 무시
-  if (e.key === 'Enter') { e.preventDefault(); const v = chatInput.value; closeChat(); if (state === 'play') executeCommand(v); }
-  else if (e.key === 'Escape') { e.preventDefault(); closeChat(); }
+  // 엔터: 입력한 명령 실행 (아무것도 안 썼으면 그냥 닫기). 이 엔터가 게임으로 전달되어 창이 다시 열리지 않게 막음
+  if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); const v = chatInput.value.trim(); closeChat(); if (v && state === 'play') executeCommand(v); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeChat(); }
 });
 document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click', () => {
   closeChat();
@@ -377,6 +378,7 @@ function buildStage(idx) {
   world.cam.x = clamp(cxOf(katsu) - W / 2, 0, map.w * T - W);
   world.cam.y = clamp(cyOf(katsu) - H / 2, 0, map.h * T - H);
   world.mini = makeMinimap();
+  world.nav = buildNav(map);
   banner(`ROUND ${idx + 1} · ${S.name}`);
 }
 
@@ -515,9 +517,68 @@ function hurtHeuksu(h, dmg, dir) {
 }
 
 /* ---------- 14. 카츠 조작 ---------- */
+// 묘가 주인공을 업고 벽을 뛰어넘을 곳 찾기 (dir: -1 왼쪽, 1 오른쪽, 'up' 위층)
+function carryTarget(dir) {
+  const K = katsu, kx = Math.floor(cxOf(K) / T), ky = Math.floor((K.y + K.h - 0.5) / T);
+  if (dir === 'up') { const s = findStandAbove(cxOf(K), K.y + K.h); return s ? { x: s.x, y: s.y } : null; }
+  // 앞쪽 26칸 안에 몸을 막는 벽이 있으면 그 너머부터, 없으면 8칸 앞부터 내려설 곳을 찾음
+  let start = 8;
+  for (let d = 1; d <= 26; d++) {
+    const tx = kx + dir * d;
+    if (tx <= 0 || tx >= world.map.w - 1) break;
+    if (tileAt(tx, ky) === 1 || tileAt(tx, ky - 1) === 1) { start = d + 1; break; }
+  }
+  for (let d = start; d <= start + 18; d++) {
+    const tx = kx + dir * d;
+    if (tx <= 0 || tx >= world.map.w - 1) break;
+    if (tileAt(tx, ky) === 1 || tileAt(tx, ky - 1) === 1) continue;                     // 아직 벽 속 (두꺼운 벽)
+    for (const dy of [0, -1, 1, -2, 2, -3, 3, 4, 5, 6]) if (navStand(tx, ky + dy) && navStand(tx + dir, ky + dy)) return { x: (tx + dir) * T + T / 2, y: (ky + dy + 1) * T };
+  }
+  return null;
+}
+// 업어 넘기기 시작: 묘가 주인공 곁으로 순간 이동해 업고, 포물선을 그리며 뛰어넘음
+function startCarry(h, target) {
+  const K = katsu;
+  smoke(cxOf(h), cyOf(h));
+  h.x = cxOf(K) - h.w / 2; h.y = K.y - h.h + 2;
+  const x0 = cxOf(K), y0 = K.y + K.h;
+  // 지나가는 길에서 가장 높은 벽보다 높이 뛰도록 높이를 정함
+  let topY = Math.min(y0, target.y);
+  for (let x = Math.min(x0, target.x); x <= Math.max(x0, target.x); x += T) {
+    for (let ty = Math.floor(Math.min(y0, target.y) / T) - 1; ty > 0; ty--) { if (tileAt(Math.floor(x / T), ty) !== 1) { topY = Math.min(topY, (ty + 1) * T); break; } }
+  }
+  world.carry = { h, t: 0, dur: 54, x0, y0, x1: target.x, y1: target.y, peak: Math.max(20, Math.min(y0, target.y) - topY + 18) };
+  K.inv = Math.max(K.inv, 70);
+  sfx.jump();
+}
+function updateCarry() {
+  const c = world.carry, K = katsu, h = c.h;
+  c.t++;
+  const p = Math.min(1, c.t / c.dur);
+  const fx = c.x0 + (c.x1 - c.x0) * p;
+  const fy = c.y0 + (c.y1 - c.y0) * p - 4 * c.peak * p * (1 - p);     // 포물선
+  K.x = fx - K.w / 2; K.y = fy - K.h; K.vx = 0; K.vy = 0;
+  h.x = fx - h.w / 2; h.y = K.y - h.h + 3; h.face = Math.sign(c.x1 - c.x0) || 1;
+  if (c.t % 3 === 0) world.parts.push({ ghost: 'myo', x: h.x, y: h.y, face: h.face, life: 12, max: 12, vx: 0, vy: 0, grav: 0 });
+  if (p >= 1) {
+    world.carry = null;
+    K.onGround = true;
+    h.x = cxOf(K) + h.face * 10 - h.w / 2; h.y = K.y + K.h - h.h; h.path = null; h.wp = null;
+    dust(cxOf(K), K.y + K.h); say(h, '착지 완료!');
+  }
+}
+
 function updateKatsu() {
   const K = katsu;
   const dir = (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0);
+  // 높은 벽에 막혀 계속 밀고 있으면 묘에게 부탁하라는 안내 (라운드마다 한 번)
+  if (K.hitWall && dir && K.onGround) K.wallT = (K.wallT || 0) + 1; else K.wallT = 0;
+  if (K.wallT > 90 && !world.wallTip && world.kind === 'stage') {
+    world.wallTip = true;
+    const hasMyo = save.team.includes('myo');
+    banner(hasMyo ? '벽이 높아요! 엔터 → "묘, 나를 벽 너머로 데려다 줘"' : '벽이 높아요. 다른 길을 찾아보세요.');
+    if (hasMyo) chatLog('팁', '점프로 넘을 수 없는 벽은 묘가 업고 뛰어넘어 줘요. "묘, 나를 벽 너머로 데려다 줘" / "묘, 위로 데려다 줘"', '#ffe066');
+  }
   if (K.inv > 0) K.inv--;
   if (K.dropT > 0) K.dropT--;
   const spd = 1.4 * (hasItem('sandal') ? 1.12 : 1);
@@ -534,10 +595,122 @@ function updateKatsu() {
   moveBody(K, K.dropT > 0);
 }
 
+/* ---------- 15-0. 길 찾기 (흑수가 막힌 바닥 아래에서 뛰지 않고 돌아서 오게) ----------
+   맵의 "서 있을 수 있는 칸"을 점으로, 걷기·오르기·떨어지기·점프를 선으로 이은 길 지도를 만들고
+   그 위에서 가장 짧은 길을 찾음 (너비 우선 탐색) */
+const NAV_JUMP_UP = 6;    // 점프로 오를 수 있는 높이 (칸)
+const NAV_JUMP_X = 4;     // 점프하며 옆으로 갈 수 있는 거리 (칸)
+// 서 있을 수 있는 칸: 비어 있고, 머리 위가 벽이 아니고, 발밑이 땅이나 발판
+const navStand = (x, y) => tileAt(x, y) === 0 && tileAt(x, y - 1) !== 1 && tileAt(x, y + 1) !== 0;
+function buildNav(m) {
+  const edges = new Map(), id = (x, y) => y * m.w + x;
+  // (x, y)에서 아래로 떨어지면 처음 서게 되는 칸
+  const fallTo = (x, y) => { for (let yy = y; yy < m.h - 1; yy++) { if (tileAt(x, yy) === 1) return -1; if (navStand(x, yy)) return yy; } return -1; };
+  for (let y = 1; y < m.h - 1; y++) for (let x = 1; x < m.w - 1; x++) {
+    if (!navStand(x, y)) continue;
+    const out = [];
+    for (const s of [-1, 1]) {
+      const nx = x + s;
+      if (navStand(nx, y)) out.push(id(nx, y));                                         // 옆으로 걷기
+      else if (tileAt(nx, y) !== 1 && tileAt(nx, y - 1) !== 1) {                        // 낭떠러지에서 떨어지기
+        const fy = fallTo(nx, y + 1); if (fy > 0) out.push(id(nx, fy));
+      }
+      if (navStand(nx, y - 1) && tileAt(x, y - 2) !== 1) out.push(id(nx, y - 1));       // 한 칸 오르기
+    }
+    if (tileAt(x, y + 1) === 2) { const fy = fallTo(x, y + 2); if (fy > 0) out.push(id(x, fy)); }   // 발판 아래로 내려가기
+    // 점프로 위쪽 칸에 오르기 (머리 위가 벽으로 막히면 그 높이까지만)
+    for (let dy = 1; dy <= NAV_JUMP_UP; dy++) {
+      if (tileAt(x, y - dy - 1) === 1) break;
+      for (let dx = -NAV_JUMP_X; dx <= NAV_JUMP_X; dx++) {
+        const tx = x + dx, ty = y - dy;
+        if (!navStand(tx, ty)) continue;
+        let ok = true;
+        for (let xx = Math.min(x, tx); xx <= Math.max(x, tx); xx++) if (tileAt(xx, ty - 1) === 1 || (xx !== tx && tileAt(xx, ty) === 1)) { ok = false; break; }
+        if (ok) out.push(id(tx, ty));
+      }
+    }
+    // 틈 건너뛰기 (같은 높이이거나 조금 낮은 곳)
+    for (const s of [-1, 1]) for (let dx = 2; dx <= 5; dx++) {
+      const tx = x + s * dx;
+      let ok = true;
+      for (let k = 1; k < dx; k++) if (tileAt(x + s * k, y) === 1 || tileAt(x + s * k, y - 1) === 1) { ok = false; break; }
+      if (!ok) break;
+      for (let dy = 0; dy <= 3; dy++) if (navStand(tx, y + dy)) { out.push(id(tx, y + dy)); break; }
+    }
+    edges.set(id(x, y), out);
+  }
+  return { edges, w: m.w };
+}
+// 몸(가운데 px, 폭 w, 키 bh)이 발 높이 fromFeet에서 toFeet까지 곧게 올라갈 때 머리 위가 뚫려 있는지
+function clearAbove(px, w, fromFeet, toFeet, bh) {
+  const c0 = Math.floor((px - w / 2) / T), c1 = Math.floor((px + w / 2 - 0.01) / T);
+  const r0 = Math.floor((toFeet - bh - 2) / T), r1 = Math.floor((fromFeet - bh) / T);
+  for (let c = c0; c <= c1; c++) for (let r = r0; r <= r1; r++) if (tileAt(c, r) === 1) return false;
+  return true;
+}
+// 위치(가운데 x, 발 y)에 해당하는 길 지도의 칸 번호 (없으면 -1)
+function navNodeAt(px, feetY) {
+  const N = world.nav, tx = Math.floor(px / T), ty = Math.floor((feetY - 0.5) / T);
+  for (let dy = 0; dy < 5; dy++) for (const dx of [0, -1, 1]) { const k = (ty + dy) * N.w + tx + dx; if (N.edges.has(k)) return k; }
+  return -1;
+}
+// 너비 우선 탐색으로 가장 짧은 길 찾기
+function navPath(from, to) {
+  if (from === to) return [from];
+  const prev = new Map([[from, -1]]), q = [from];
+  for (let i = 0; i < q.length && q.length < 8000; i++) {
+    const n = q[i];
+    if (n === to) break;
+    for (const m of world.nav.edges.get(n) || []) if (!prev.has(m)) { prev.set(m, n); q.push(m); }
+  }
+  if (!prev.has(to)) return null;
+  const path = [];
+  for (let n = to; n !== -1; n = prev.get(n)) path.push(n);
+  return path.reverse();
+}
+
 /* ---------- 15. 흑수 AI ---------- */
 // 목표 지점(tx, ty: 발 위치)으로 걷고, 뛰고, 벽을 타고, 막히면 그림자 도약
 function moveTo(h, tx, ty, arrive = 5) {
   const id = h.id;
+  // 길 찾기: 목표가 멀거나 높이가 다르면, 길 지도에서 찾은 경로의 다음 칸으로 감
+  const feet = h.y + h.h;
+  let routed = false, curNode = -1;
+  if (world.nav && h.onGround && (Math.abs(ty - feet) > 10 || Math.abs(tx - cxOf(h)) > 40)) {
+    const cur = navNodeAt(cxOf(h), feet), goal = navNodeAt(tx, ty);
+    curNode = cur;
+    if (cur >= 0 && goal >= 0 && cur !== goal) {
+      if (!h.path || h.pathGoal !== goal || --h.pathT <= 0 || h.path.indexOf(cur) < 0) { h.path = navPath(cur, goal); h.pathGoal = goal; h.pathT = 45; }
+      if (h.path) {
+        const nxt = h.path[h.path.indexOf(cur) + 1];
+        if (nxt !== undefined) { h.wp = { x: (nxt % world.nav.w) * T + T / 2, y: (Math.floor(nxt / world.nav.w) + 1) * T, t: 50 }; routed = true; }
+      } else h.noPathT = (h.noPathT || 0) + 1;
+    }
+  }
+  if (h.wp && (routed || (!h.onGround && h.wp.t-- > 0))) { tx = h.wp.x; ty = h.wp.y; arrive = 2; }
+  else h.wp = null;
+  // 다음 칸이 위쪽이면: 지금 칸 가운데(머리 위가 뚫린 곳)로 먼저 간 뒤 그 자리에서 뜀
+  let forceJump = false;
+  if (routed && h.onGround && ty < feet - 10 && curNode >= 0) {
+    // 몸 폭 전체가 머리 위로 뚫린 자리를 찾아 그 아래에 선 뒤 곧게 뜀
+    const cx0 = (curNode % world.nav.w) * T + T / 2;
+    let spot = cx0;
+    for (const k of [0, 2, -2, 4, -4, 6, -6, 8, -8, 10, -10]) { if (clearAbove(cx0 + k, h.w + 4, feet, ty, h.h)) { spot = cx0 + k; break; } }   // 몸 양옆 2픽셀 여유
+    if (Math.abs(cxOf(h) - spot) > 1.5) { tx = spot; ty = feet; arrive = 1; }
+    else {
+      forceJump = true; h.climbTo = { x: h.wp.x, y: h.wp.y };
+      // 같은 칸에서 여러 번 뛰어도 못 오르면 (점프가 낮은 흑수 등) 그림자 도약으로 넘어감
+      h.jumpTries = h.lastJumpNode === curNode ? (h.jumpTries || 0) + 1 : 1;
+      h.lastJumpNode = curNode;
+      if (h.jumpTries > 4) { h.jumpTries = 0; shadowStep(h, h.wp.x, h.wp.y); return false; }
+    }
+  }
+  // 뛰어오르는 중: 목표 높이에 닿기 전까지는 옆으로 움직이지 않음 (천장 모서리에 걸리지 않게)
+  if (!h.onGround && h.climbTo) {
+    if (h.y + h.h > h.climbTo.y + 1 && h.vy < -0.3) { tx = cxOf(h); arrive = 1; }   // 오르는 동안은 곧게, 꼭대기에 닿으면 옆으로
+    else { tx = h.climbTo.x; ty = h.climbTo.y; arrive = 2; if (h.vy >= 0) h.climbTo = null; }
+  }
+  if (h.onGround && !forceJump) h.climbTo = null;
   const speed = h.st.speed * (h.hasteT > 0 ? 1.4 : 1) * (h.transT > 0 ? 1.3 : 1);
   const dx = tx - cxOf(h), dy = ty - (h.y + h.h);
   if (Math.abs(dx) > arrive) h.vx += (Math.sign(dx) * speed - h.vx) * 0.25;
@@ -545,8 +718,13 @@ function moveTo(h, tx, ty, arrive = 5) {
   if (Math.abs(dx) > 2) h.face = Math.sign(dx);
   // 벽 타기 (오는 말의 다리라 벽을 못 탐)
   if (h.hitWall && Math.abs(dx) > arrive && id !== 'o' && !(dy > -4 && Math.abs(dx) < 14)) h.vy = -(id === 'sin' ? 2.8 : id === 'myo' ? 2.5 : 1.9);
+  const ceiling = solidAt(Math.floor(cxOf(h) / T), Math.floor((h.y - 2) / T)) || solidAt(Math.floor(cxOf(h) / T), Math.floor((h.y - 10) / T));
   if (h.onGround) {
-    if (dy < -12 && Math.abs(dx) < 100) {
+    if (forceJump) {
+      const jumpMax = id === 'myo' ? 7.4 : id === 'o' ? 4.8 : 6.2;
+      h.vy = -Math.min(Math.sqrt(2 * GRAVITY * (feet - h.wp.y + 14)), jumpMax);
+      h.vx = 0;
+    } else if (dy < -12 && Math.abs(dx) < 100 && !ceiling) {
       const jumpMax = id === 'myo' ? 7.4 : id === 'o' ? 4.8 : 6.2;
       h.vy = -Math.min(Math.sqrt(2 * GRAVITY * (-dy + 10)), jumpMax);
     } else if (dy > 12 && h.onOneWay && Math.abs(dx) < 60) h.dropT = 10;
@@ -555,7 +733,7 @@ function moveTo(h, tx, ty, arrive = 5) {
   if (dist > 28) { if (dist > h.lastDist - 0.25) h.stuckT++; else h.stuckT = Math.max(0, h.stuckT - 2); }
   else h.stuckT = 0;
   h.lastDist = dist;
-  if (h.stuckT > 110 || dist > 420) shadowStep(h, tx, ty);
+  if (h.stuckT > 150 || dist > 420 || (h.noPathT || 0) > 90) { h.noPathT = 0; shadowStep(h, tx, ty); }
   return dist <= arrive + 4;
 }
 // 그림자 도약: 길이 막히면 연기와 함께 목표 근처로 순간 이동
@@ -565,7 +743,7 @@ function shadowStep(h, tx, ty) {
   smoke(cxOf(h), cyOf(h));
   h.x = spot.x - h.w / 2; h.y = spot.y - h.h; h.vx = 0; h.vy = 0;
   smoke(cxOf(h), cyOf(h));
-  h.stuckT = 0; h.lastDist = 0;
+  h.stuckT = 0; h.lastDist = 0; h.path = null; h.wp = null;
 }
 function nearestEnemyTo(x, y, range, f) {
   let best = null, bd = range;
@@ -1289,6 +1467,7 @@ function buildHub() {
     door: { x: 60 * T, y: 18 * T - 24, w: 14, h: 24 },
   };
   world.mini = null;
+  world.nav = buildNav(map);
   katsu = createKatsu(28 * T, 18 * T - 12);
   // 진은 카츠를 따라다니고, 다른 흑수는 정해진 자리에 가만히 서 있음
   const spots = [[16, 17], [20, 17], [44, 17], [48, 17], [52, 17], [17, 13], [21, 13], [43, 13], [47, 13], [28, 9], [34, 9]];
@@ -1799,8 +1978,8 @@ function update() {
     if (--world.won === 0) finishStage();
     return;
   }
-  updateKatsu();
-  world.heuksu.forEach(updateHeuksu);
+  if (world.carry) updateCarry(); else updateKatsu();
+  world.heuksu.forEach(h => { if (!world.carry || h !== world.carry.h) updateHeuksu(h); });
   updateClones();
   world.enemies.forEach(updateEnemy);
   world.enemies = world.enemies.filter(e => !e.dead);
