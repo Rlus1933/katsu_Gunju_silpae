@@ -78,34 +78,141 @@ function enemyEyes(cx, y, look, gap, angry) {
   }
 }
 
-/* ---------- 4. 소리 ---------- */
+/* ---------- 4. 소리 (음악과 효과음) ----------
+   외부 음원 파일 없이 브라우저의 소리 합성(Web Audio)으로 직접 연주함.
+   음악과 효과음은 따로 켜고 끌 수 있고, 설정은 이 브라우저에 저장됨 */
+const AUDIO_KEY = 'katsu-audio-v1';
 const audio = {
-  ctx: null, muted: false,
+  ctx: null, master: null, musicBus: null, sfxBus: null, noiseBuf: null,
+  musicOn: true, sfxOn: true,
+  load() { try { const a = JSON.parse(localStorage.getItem(AUDIO_KEY)); if (a) { this.musicOn = a.musicOn !== false; this.sfxOn = a.sfxOn !== false; } } catch (e) { /* 기본값 사용 */ } },
+  saveCfg() { try { localStorage.setItem(AUDIO_KEY, JSON.stringify({ musicOn: this.musicOn, sfxOn: this.sfxOn })); } catch (e) { /* 저장 못 해도 계속 */ } },
+  // 브라우저는 사용자가 키를 누르거나 화면을 눌러야 소리를 허락함
   unlock() {
-    if (!this.ctx) { try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.ctx = null; } }
-    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    if (!this.ctx) {
+      try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.ctx = null; return; }
+      const c = this.ctx;
+      this.master = c.createGain(); this.master.gain.value = 0.9; this.master.connect(c.destination);
+      this.musicBus = c.createGain(); this.musicBus.gain.value = this.musicOn ? 0.55 : 0; this.musicBus.connect(this.master);
+      this.sfxBus = c.createGain(); this.sfxBus.gain.value = this.sfxOn ? 1 : 0; this.sfxBus.connect(this.master);
+      // 북·바람 소리에 쓰는 잡음
+      this.noiseBuf = c.createBuffer(1, c.sampleRate, c.sampleRate);
+      const d = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
   },
-  beep(freq, dur = 0.08, type = 'square', vol = 0.05, slide = 0) {
-    if (this.muted || !this.ctx) return;
-    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+  setMusic(on) { this.musicOn = on; if (this.musicBus) this.musicBus.gain.setTargetAtTime(on ? 0.55 : 0, this.ctx.currentTime, 0.1); this.saveCfg(); },
+  setSfx(on) { this.sfxOn = on; if (this.sfxBus) this.sfxBus.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.05); this.saveCfg(); },
+  // 음 하나 (when: 시작 시각, bus: 음악/효과음)
+  tone(freq, dur, { type = 'triangle', vol = 0.05, slide = 0, when = 0, bus = 'sfx', attack = 0.005 } = {}) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = when || c.currentTime;
+    const o = c.createOscillator(), g = c.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, t);
     if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(bus === 'music' ? this.musicBus : this.sfxBus);
+    o.start(t); o.stop(t + dur + 0.03);
+  },
+  // 잡음 (북, 바람, 부서지는 소리)
+  noise(dur, { vol = 0.06, freq = 1200, q = 0.8, filter = 'bandpass', when = 0, bus = 'sfx', sweep = 0 } = {}) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = when || c.currentTime;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; f.type = filter; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+    if (sweep) f.frequency.exponentialRampToValueAtTime(Math.max(40, freq + sweep), t + dur);
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.ctx.destination); o.start(t); o.stop(t + dur + 0.02);
+    s.connect(f).connect(g).connect(bus === 'music' ? this.musicBus : this.sfxBus);
+    s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.03);
+  },
+  beep(freq, dur = 0.08, type = 'square', vol = 0.05, slide = 0) { this.tone(freq, dur, { type, vol, slide }); },
+};
+audio.load();
+// 음 이름 → 진동수 (예: 'A4' → 440)
+const NOTE_IDX = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
+function noteFreq(n) {
+  const m = /^([A-G])(#?)(\d)$/.exec(n);
+  if (!m) return 0;
+  return 440 * Math.pow(2, (NOTE_IDX[m[1]] + (m[2] ? 1 : 0) + (Number(m[3]) - 4) * 12) / 12);
+}
+const arp = (notes, gap, opt) => notes.forEach((n, i) => audio.tone(noteFreq(n), opt.dur || 0.18, Object.assign({}, opt, { when: audio.ctx ? audio.ctx.currentTime + i * gap : 0 })));
+
+const sfx = {
+  jump:   () => audio.tone(380, 0.09, { type: 'triangle', vol: 0.035, slide: 260 }),
+  hit:    () => { audio.noise(0.07, { vol: 0.07, freq: 900 }); audio.tone(170, 0.06, { type: 'square', vol: 0.03, slide: -70 }); },
+  weak:   () => { audio.noise(0.08, { vol: 0.08, freq: 1600 }); audio.tone(560, 0.08, { type: 'square', vol: 0.035, slide: -220 }); },
+  hurt:   () => { audio.tone(150, 0.25, { type: 'sawtooth', vol: 0.06, slide: -90 }); audio.noise(0.15, { vol: 0.05, freq: 500 }); },
+  kill:   () => { audio.tone(620, 0.12, { type: 'square', vol: 0.03, slide: -420 }); audio.noise(0.12, { vol: 0.04, freq: 2500, sweep: -2000 }); },
+  pick:   () => arp(['E5', 'A5'], 0.07, { type: 'triangle', vol: 0.05, dur: 0.14 }),
+  order:  () => arp(['A4', 'E5'], 0.06, { type: 'triangle', vol: 0.045, dur: 0.16 }),
+  tick:   () => audio.tone(880, 0.035, { type: 'square', vol: 0.02 }),
+  boom:   () => { audio.tone(95, 0.3, { type: 'sine', vol: 0.12, slide: -50 }); audio.noise(0.25, { vol: 0.08, freq: 300, filter: 'lowpass' }); },
+  coin:   () => arp(['B5', 'E6'], 0.04, { type: 'triangle', vol: 0.035, dur: 0.1 }),
+  // 새 효과음
+  chat:   () => audio.tone(660, 0.05, { type: 'sine', vol: 0.04, slide: 200 }),
+  menu:   () => audio.tone(520, 0.06, { type: 'sine', vol: 0.04 }),
+  solve:  () => arp(['C5', 'E5', 'G5', 'C6'], 0.08, { type: 'triangle', vol: 0.06, dur: 0.3 }),
+  gift:   () => { arp(['G5', 'B5', 'D6', 'G6'], 0.06, { type: 'sine', vol: 0.05, dur: 0.35 }); audio.noise(0.4, { vol: 0.02, freq: 6000, filter: 'highpass' }); },
+  transform: () => { audio.noise(0.6, { vol: 0.07, freq: 300, sweep: 2500 }); audio.tone(110, 0.6, { type: 'sawtooth', vol: 0.05, slide: 220 }); },
+  breath: () => audio.noise(0.45, { vol: 0.08, freq: 600, sweep: 1400, q: 0.6 }),
+  shoot:  () => audio.tone(900, 0.06, { type: 'triangle', vol: 0.03, slide: -500 }),
+  pet:    () => arp(['E5', 'G5'], 0.08, { type: 'sine', vol: 0.045, dur: 0.22 }),
+  pinch:  () => audio.tone(900, 0.12, { type: 'square', vol: 0.03, slide: 500 }),
+  clear:  () => arp(['A4', 'C5', 'E5', 'A5', 'E5', 'A5'], 0.09, { type: 'triangle', vol: 0.06, dur: 0.28 }),
+  fail:   () => arp(['E4', 'D4', 'C4', 'A3'], 0.16, { type: 'triangle', vol: 0.06, dur: 0.4 }),
+  whoosh: () => audio.noise(0.25, { vol: 0.05, freq: 800, sweep: 1600 }),
+};
+
+/* ----- 배경 음악: 장면마다 다른 동양풍 5음계 곡을 반복 연주 -----
+   한 칸 = 8분음표. '.'은 쉼, lead(가락)·bass(낮은 음)·drum(k 큰북, s 작은북, h 방울) */
+const TRACKS = {
+  title: { bpm: 66, lead: 'D5 . . . A4 . . . C5 . . . A4 . G4 . F4 . . . G4 . . . A4 . . . . . . .', bass: 'D2 . . . . . . . A1 . . . . . . . F2 . . . . . . . A1 . . . . . . .', drum: 'k . . . . . . . . . . . h . . . k . . . . . . . . . . . h . . .', leadType: 'triangle', leadVol: 0.05 },
+  hub:   { bpm: 84, lead: 'G4 . B4 . D5 . B4 . A4 . G4 . E4 . . . D4 . E4 . G4 . A4 . B4 . A4 . G4 . . .', bass: 'G2 . . . D2 . . . E2 . . . D2 . . . C2 . . . G2 . . . D2 . . . G2 . . .', drum: 'k . . . h . . . k . . . h . . . k . . . h . . . k . . . h . h .', leadType: 'triangle', leadVol: 0.045 },
+  stage: { bpm: 120, lead: 'A4 . C5 . D5 . E5 D5 C5 . A4 . G4 . A4 . E5 . G5 . E5 D5 C5 . D5 . C5 A4 G4 . A4 .', bass: 'A2 . . . A2 . E2 . G2 . . . G2 . D2 . F2 . . . F2 . C3 . E2 . . . E2 . E2 .', drum: 'k . h . s . h . k k h . s . h h k . h . s . h . k . h k s . s h', leadType: 'square', leadVol: 0.025 },
+  boss:  { bpm: 150, lead: 'E5 . E5 G5 . E5 D5 . B4 . D5 . E5 . . . G5 . A5 . G5 E5 D5 . E5 . B4 . D5 E5 . .', bass: 'E2 E2 . E2 B1 . E2 . D2 D2 . D2 A1 . D2 . C2 C2 . C2 G1 . C2 . B1 B1 . B1 D2 . E2 .', drum: 'k . h k s . h . k k h . s . s s k . h k s . h . k k h . s s s s', leadType: 'sawtooth', leadVol: 0.022 },
+  ending:{ bpm: 100, lead: 'C5 . E5 . G5 . A5 . G5 . E5 . D5 . C5 . E5 . G5 . A5 . C6 . A5 . G5 . E5 . G5 .', bass: 'C3 . . . G2 . . . A2 . . . G2 . . . F2 . . . C3 . . . G2 . . . C3 . . .', drum: 'k . h . s . h . k . h . s . h . k . h . s . h . k . h . s . s s', leadType: 'triangle', leadVol: 0.05 },
+};
+for (const t of Object.values(TRACKS)) { t.leadA = t.lead.split(' '); t.bassA = t.bass.split(' '); t.drumA = t.drum.split(' '); t.len = t.leadA.length; }
+const music = {
+  track: null, step: 0, nextTime: 0,
+  play(name) {
+    if (this.track === name) return;
+    this.track = name; this.step = 0;
+    if (audio.ctx) this.nextTime = audio.ctx.currentTime + 0.15;
+  },
+  // 매 프레임 호출: 앞으로 0.3초 동안 연주할 음을 미리 예약
+  tick() {
+    const c = audio.ctx;
+    if (!c || c.state !== 'running' || !this.track) return;
+    const T = TRACKS[this.track], spb = 60 / T.bpm / 2;
+    if (this.nextTime < c.currentTime) this.nextTime = c.currentTime + 0.05;
+    while (this.nextTime < c.currentTime + 0.3) {
+      const i = this.step, t = this.nextTime;
+      const ln = T.leadA[i], bn = T.bassA[i], dn = T.drumA[i];
+      if (ln && ln !== '.') {
+        audio.tone(noteFreq(ln), spb * 1.8, { type: T.leadType, vol: T.leadVol, when: t, bus: 'music', attack: 0.01 });
+        audio.tone(noteFreq(ln) * 2, spb * 0.6, { type: 'sine', vol: T.leadVol * 0.25, when: t, bus: 'music' });   // 뜯는 듯한 배음
+      }
+      if (bn && bn !== '.') audio.tone(noteFreq(bn), spb * 3, { type: 'triangle', vol: 0.07, when: t, bus: 'music', attack: 0.02 });
+      if (dn === 'k') { audio.tone(110, 0.18, { type: 'sine', vol: 0.12, slide: -70, when: t, bus: 'music' }); }
+      else if (dn === 's') audio.noise(0.12, { vol: 0.05, freq: 900, when: t, bus: 'music' });
+      else if (dn === 'h') audio.noise(0.04, { vol: 0.025, freq: 7000, filter: 'highpass', when: t, bus: 'music' });
+      this.nextTime += spb;
+      this.step = (this.step + 1) % T.len;
+    }
   },
 };
-const sfx = {
-  jump:  () => audio.beep(420, 0.08, 'square', 0.03, 220),
-  hit:   () => audio.beep(170, 0.06, 'square', 0.04, -70),
-  weak:  () => audio.beep(520, 0.07, 'square', 0.04, -200),
-  hurt:  () => audio.beep(140, 0.22, 'sawtooth', 0.06, -80),
-  kill:  () => audio.beep(620, 0.1, 'square', 0.03, -420),
-  pick:  () => { audio.beep(660, 0.08, 'triangle', 0.05); setTimeout(() => audio.beep(990, 0.1, 'triangle', 0.05), 70); },
-  order: () => audio.beep(330, 0.09, 'triangle', 0.05, 330),
-  tick:  () => audio.beep(880, 0.03, 'square', 0.025),
-  boom:  () => audio.beep(90, 0.25, 'sawtooth', 0.06, -40),
-  coin:  () => audio.beep(1200, 0.05, 'triangle', 0.035, 300),
-};
+// 지금 장면에 맞는 곡
+function sceneTrack() {
+  switch (state) {
+    case 'title': case 'naming': return 'title';
+    case 'intro': case 'result': case 'hub': return 'hub';
+    case 'play': return world && world.idx === STAGES.length - 1 ? 'boss' : 'stage';
+    case 'ending': return 'ending';
+    default: return null;            // 군주 실패 화면은 조용히
+  }
+}
 
 /* ---------- 5. 입력 (키보드, 터치, 채팅창) ---------- */
 const KEYMAP = {
@@ -142,7 +249,9 @@ function openGameMenu() {
   gameMenuOpen = true;
   input.down = {};
   gameMenuEl.hidden = false; menuMainEl.hidden = false; menuConfirmEl.hidden = true;
-  document.getElementById('mSound').textContent = `소리: ${audio.muted ? '꺼짐' : '켜짐'}`;
+  document.getElementById('mSound').textContent = `효과음: ${audio.sfxOn ? '켜짐' : '꺼짐'}`;
+  document.getElementById('mMusic').textContent = `음악: ${audio.musicOn ? '켜짐' : '꺼짐'}`;
+  sfx.menu();
   document.getElementById('mTitle').hidden = state === 'title' || state === 'naming';
   document.getElementById('mMsg').textContent = '';
   setTimeout(() => document.getElementById('mResume').focus(), 0);
@@ -155,8 +264,12 @@ function closeGameMenu() {
 document.getElementById('menuBtn').addEventListener('click', () => { audio.unlock(); gameMenuOpen ? closeGameMenu() : openGameMenu(); });
 document.getElementById('mResume').addEventListener('click', closeGameMenu);
 document.getElementById('mSound').addEventListener('click', () => {
-  audio.muted = !audio.muted;
-  document.getElementById('mSound').textContent = `소리: ${audio.muted ? '꺼짐' : '켜짐'}`;
+  audio.setSfx(!audio.sfxOn); sfx.menu();
+  document.getElementById('mSound').textContent = `효과음: ${audio.sfxOn ? '켜짐' : '꺼짐'}`;
+});
+document.getElementById('mMusic').addEventListener('click', () => {
+  audio.unlock(); audio.setMusic(!audio.musicOn);
+  document.getElementById('mMusic').textContent = `음악: ${audio.musicOn ? '켜짐' : '꺼짐'}`;
 });
 document.getElementById('mTitle').addEventListener('click', () => {
   // 라운드 도중이면 그 라운드를 시작할 때의 상태로 저장해 두고 처음 화면으로
@@ -237,6 +350,7 @@ function openChat() {
   chatOpen = true;
   input.down = {};
   chatBox.hidden = false;
+  sfx.chat();
   chatLogEl.classList.add('open');
   chatInput.value = '';
   updateGagLabel();
@@ -1028,7 +1142,7 @@ function engage(h, e) {
           h.specCd = 240;
           for (let i = 0; i < 16; i++) world.parts.push({ x: cxOf(h) + h.face * 6, y: cyOf(h) - 2, vx: h.face * rand(1.5, 3), vy: rand(-0.8, 0.8), life: rand(14, 22), max: 22, color: pick(['#ff5a4a', '#ffb04a', '#ffe066']), size: 2, grav: 0 });
           inFront.forEach(m => heuksuHit(h, m, P * 0.8));
-          sfx.boom(); return;
+          sfx.breath(); return;
         }
         break;
       }
@@ -1042,12 +1156,12 @@ function engage(h, e) {
           const spot = findStand(cxOf(e) - h.face * (e.w / 2 + 6), e.y + e.h - 6, 4);
           if (spot) { h.x = spot.x - h.w / 2; h.y = spot.y - h.h; }
           else { h.x = cxOf(e) - h.face * (e.w / 2 + 6) - h.w / 2; h.y = cyOf(e) - h.h / 2; }
-          heuksuHit(h, e, P * 1.4); h.atkFx = 10; h.retreatT = 24; h.cd = h.st.cd;
+          heuksuHit(h, e, P * 1.4); h.atkFx = 10; h.retreatT = 24; h.cd = h.st.cd; sfx.whoosh();
           return;
         }
         break;
       case 'o':       // 돌격
-        if (Math.abs(dx) > 50 && Math.abs(dy) < 16 && h.onGround) { h.specCd = 200; h.chargeT = 28; h.hitSet = new Set(); say(h, '돌격!'); return; }
+        if (Math.abs(dx) > 50 && Math.abs(dy) < 16 && h.onGround) { h.specCd = 200; h.chargeT = 28; h.hitSet = new Set(); say(h, '돌격!'); sfx.whoosh(); return; }
         break;
       case 'in':      // 덮치기
         if (Math.abs(dx) > 26 && Math.abs(dx) < 100 && h.onGround) { h.specCd = 150; h.vy = -3.8; h.vx = clamp(dx / 22, -4, 4); h.pounce = true; return; }
@@ -1191,7 +1305,7 @@ function solveObstacle(h) {
   world.nav = buildNav(world.map);
   world.mini = makeMinimap();
   world.heuksu.forEach(m => { m.path = null; m.wp = null; });
-  world.shake = 8; sfx.boom();
+  world.shake = 8; sfx.boom(); sfx.solve();
   h.liftY = 0; h.liftX = 0; h.fade = 1; h.staff = null;
   h.order = { type: h.id === 'sul' ? 'guard' : 'follow', label: ORDER_LABEL[h.id === 'sul' ? 'guard' : 'follow'] };
   banner(ob.done);
@@ -1413,6 +1527,7 @@ const ENEMY_AI = {
       e.vx *= 0.7;
       if (--e.t <= 0) {
         const sp = 2.6;
+        sfx.shoot();
         world.projs.push({ kind: 'arrow', team: 'enemy', x: cxOf(e), y: e.y + 5, w: 6, h: 2, vx: kdx / kd * sp, vy: kdy / kd * sp, dmg: 1, life: 160 });
         e.state = 'idle'; e.cd = rand(100, 140);
       }
@@ -1676,7 +1791,7 @@ function winStage() {
   world.enemies.forEach(e => { if (!e.dead) { e.dead = true; burst(cxOf(e), cyOf(e), ENEMY[e.type].color, 8, 1.6); } });
   world.projs = [];
   banner('라운드 클리어!');
-  sfx.pick();
+  sfx.clear();
 }
 
 // 라운드를 깨고 결과 정리: 보상, 새 흑수, 칭호 상승
@@ -1940,9 +2055,9 @@ function pokeJin(part, sx, sy) {
   if (P.squish) v.squish = P.squish;
   for (let i = 0; i < 6; i++) v.fx.push({ x: sx, y: sy, vx: rand(-0.8, 0.8), vy: rand(-1, -0.2), life: 26, c: part === 'cheek' || part === 'whisker' ? '#ffb0a0' : '#bfe2f2' });
   chatLog(heuksuName('jin'), v.line, HEUKSU.jin.accent);
+  (part === 'cheek' || part === 'whisker' ? sfx.pinch : sfx.pet)();
   world.petCount++;
   if (world.petCount <= 6 && part !== 'whisker') addAffinity(part === 'head' ? 2 : 1, 'poke');
-  sfx.tick();
   if (Math.random() < 0.08) jinGift(world.heuksu.find(h => h.id === 'jin'));
   writeSave();
 }
@@ -2014,7 +2129,7 @@ function jinGift(jin) {
   if (jin) say(jin, '...이거, 가져라.');
   if (world.jinView) { world.jinView.line = '...이거, 가져라. 별거 아니다.'; world.jinView.expr = 'happy'; world.jinView.exprT = 120; }
   world.popup = Object.assign(gift, { t: 0 });
-  sfx.pick();
+  sfx.gift();
   writeSave();
 }
 // 선물 받은 팝업: 선물 그림을 크게 보여 줌
@@ -2169,7 +2284,7 @@ function continueGame() {
   setHero(save.name);
   if (save.inHub) buildHub(); else startIntro();
 }
-function gameOver() { state = 'gameover'; screenT = 0; closeChat(); }
+function gameOver() { state = 'gameover'; screenT = 0; closeChat(); sfx.fail(); }
 function retryStage() {
   if (stageSave) save = JSON.parse(stageSave);
   startStage(save.stage);
@@ -2223,7 +2338,7 @@ let slow = 0;
 function update() {
   if (gameMenuOpen) return;                // 메뉴 창이 열려 있으면 멈춤
   tick++;
-  if (input.pressed('mute')) audio.muted = !audio.muted;
+  if (input.pressed('mute')) { const on = !(audio.musicOn || audio.sfxOn); audio.setMusic(on); audio.setSfx(on); }
   screenT++;
   switch (state) {
     case 'title': {
@@ -3170,6 +3285,8 @@ function loop(now) {
   last = now;
   requestAnimationFrame(loop);
   try {
+    music.play(sceneTrack());
+    music.tick();
     while (acc >= STEP) { update(); input.endFrame(); acc -= STEP; }
     render();
   } catch (err) { acc = 0; console.error(err); }
