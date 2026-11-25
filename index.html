@@ -1,0 +1,159 @@
+<title>카츠: 흑수와 대관원으로</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=Gowun+Dodum&display=swap">
+<style>
+  /* 화면 배치: 가운데 게임 화면, 아래에 휴대폰 버튼과 조작법. 게임 분위기에 맞춘 어두운 한 가지 테마 */
+  :root {
+    color-scheme: dark;
+    --bg: #0e0a14;        /* 페이지 바탕 */
+    --panel: #1a1424;     /* 상자 바탕 */
+    --line: #3a2e4a;      /* 테두리 */
+    --ink: #ece4f4;       /* 기본 글자 */
+    --dim: #a89cb8;       /* 흐린 글자 */
+    --gold: #ffe066;      /* 강조 (재갈, 금빛) */
+    --jin: #ff5a4a;       /* 흑수 - 진의 색 */
+    --sky: #9ad8ff;       /* 안내 글자 */
+    --font-display: 'Do Hyeon', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+    --font-body: 'Gowun Dodum', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  }
+  [hidden] { display: none !important; }   /* hidden 속성이 붙은 요소는 항상 숨김 (채팅창 닫기) */
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 12px 24px;
+  }
+  .wrap { max-width: 960px; margin-inline: auto; display: flex; flex-direction: column; gap: 12px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { font-family: var(--font-display); font-weight: 400; font-size: 1.6rem; margin: 0; color: var(--gold); text-wrap: balance; }
+  h1 small { color: var(--dim); font-size: 0.9rem; margin-left: 6px; }
+  .ver { color: var(--dim); font-size: 0.8rem; }
+
+  /* 게임 화면 (16:9) — 화면 높이에 맞춰 너무 커지지 않게 */
+  .stage { position: relative; width: 100%; max-width: max(320px, min(960px, calc((100dvh - 210px) * 16 / 9))); margin-inline: auto; }
+  canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; image-rendering: pixelated; background: #000; border-radius: 4px; touch-action: manipulation; }
+
+  /* 채팅 기록: 게임 화면 왼쪽 아래에 겹쳐 보임 */
+  #chatLog {
+    position: absolute; left: 6px; bottom: 6px; width: min(62%, 460px); max-height: 34%;
+    overflow-y: auto; pointer-events: none; font-size: clamp(11px, 1.6vw, 13px); line-height: 1.35;
+    display: flex; flex-direction: column; gap: 1px; scrollbar-width: none;
+  }
+  #chatLog .line { background: rgba(10, 6, 16, 0.62); padding: 1px 6px; border-radius: 3px; transition: opacity 0.6s; overflow-wrap: anywhere; }
+  #chatLog .line.old { opacity: 0; }
+  #chatLog.open { bottom: 64px; max-height: 50%; pointer-events: auto; }
+  #chatLog.open .line.old { opacity: 0.85; }
+
+  /* 명령 채팅창 */
+  #chat {
+    position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; flex-direction: column; gap: 4px;
+    background: rgba(20, 14, 30, 0.92); border: 1px solid var(--line); border-radius: 6px; padding: 6px;
+  }
+  #chat .row { display: flex; gap: 6px; }
+  #chatInput {
+    flex: 1; min-width: 0; font: inherit; font-size: 16px; color: var(--ink); background: #0e0a14;
+    border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px;
+  }
+  #chatInput:focus { outline: 2px solid var(--jin); outline-offset: 0; }
+  #chat .chips { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+  #chat .chips button, #chatClose {
+    font: inherit; font-size: 12px; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 999px; padding: 2px 8px; cursor: pointer;
+  }
+  #chat .chips button:hover, #chat .chips button:focus-visible { border-color: var(--gold); outline: none; }
+  #gagLeft { color: var(--gold); font-size: 12px; margin-left: auto; }
+
+  /* 휴대폰 조작 버튼: 터치 화면에서만 보임 */
+  .touch { display: none; justify-content: space-between; gap: 12px; user-select: none; -webkit-user-select: none; }
+  .touch .group { display: flex; gap: 8px; }
+  .touch button {
+    width: 58px; height: 58px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel);
+    color: var(--ink); font-family: var(--font-display); font-size: 17px; touch-action: none;
+  }
+  .touch button.on { background: #3a2a4e; border-color: var(--gold); }
+  .touch #chatBtn { border-color: var(--jin); color: #ffd0c8; }
+  @media (hover: none) and (pointer: coarse) { .touch { display: flex; } }
+
+  /* 조작법 안내 */
+  .help { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .help section { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; min-width: 0; }
+  .help h2 { font-family: var(--font-display); font-weight: 400; font-size: 1.05rem; margin: 0 0 6px; color: var(--sky); }
+  .help p, .help li { margin: 0; font-size: 0.88rem; line-height: 1.55; color: var(--ink); }
+  .help ul { margin: 0; padding-left: 1.1em; }
+  kbd { font-family: var(--font-display); background: #0e0a14; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 0.85em; }
+  .ex { color: var(--gold); }
+  @media (prefers-reduced-motion: reduce) { #chatLog .line { transition: none; } }
+</style>
+
+<main class="wrap">
+  <header>
+    <h1>카츠 <small>흑수와 함께 대관원으로</small></h1>
+    <span class="ver">v0.2 · 진행 상황은 이 브라우저에 저장돼요</span>
+  </header>
+
+  <div class="stage">
+    <canvas id="game" aria-label="게임 화면"></canvas>
+    <div id="chatLog" aria-live="polite"></div>
+    <form id="chat" hidden onsubmit="return false">
+      <div class="row">
+        <input id="chatInput" type="text" autocomplete="off" maxlength="80" placeholder="흑수에게 명령하기 (예: 진, 왼쪽을 맡아라)" aria-label="흑수에게 내릴 명령">
+        <button type="button" id="chatClose">닫기</button>
+      </div>
+      <div class="chips">
+        <button type="button" data-cmd="모두 따라와">모두 따라와</button>
+        <button type="button" data-cmd="알아서 싸워">알아서 싸워</button>
+        <button type="button" data-cmd="나를 지켜">나를 지켜</button>
+        <button type="button" data-cmd="가장 가까운 적을 처치해">가까운 적 처치</button>
+        <button type="button" data-cmd="모두 흑수화">모두 흑수화</button>
+        <span id="gagLeft"></span>
+      </div>
+    </form>
+  </div>
+
+  <div class="touch" aria-label="휴대폰 조작 버튼">
+    <div class="group">
+      <button type="button" data-act="left">◀</button>
+      <button type="button" data-act="right">▶</button>
+    </div>
+    <div class="group">
+      <button type="button" id="chatBtn">명령</button>
+      <button type="button" data-act="interact ok">E</button>
+      <button type="button" data-act="jump ok">점프</button>
+    </div>
+  </div>
+
+  <div class="help">
+    <section>
+      <h2>조작</h2>
+      <ul>
+        <li><kbd>←</kbd><kbd>→</kbd> 또는 <kbd>A</kbd><kbd>D</kbd> 이동</li>
+        <li><kbd>스페이스</kbd> / <kbd>↑</kbd> 점프 · <kbd>↓</kbd>+점프 발판 아래로</li>
+        <li><kbd>엔터</kbd> 명령 채팅 열기 (명령 중엔 시간이 느려져요)</li>
+        <li><kbd>E</kbd> 휴식처에서 상점·진과 교류 · <kbd>P</kbd> 일시정지 · <kbd>N</kbd> 소리</li>
+      </ul>
+    </section>
+    <section>
+      <h2>명령 예시</h2>
+      <ul>
+        <li class="ex">진, 왼쪽을 맡아라</li>
+        <li class="ex">오른쪽 적을 우선으로 죽여라</li>
+        <li class="ex">진은 1번 굴, 축은 4번 굴을 막아</li>
+        <li class="ex">궁수를 먼저 처치해 · 모두 따라와 · 술, 나를 지켜</li>
+        <li class="ex">진, 흑수화해 · 잘했어 진</li>
+      </ul>
+    </section>
+    <section>
+      <h2>규칙</h2>
+      <p>카츠는 직접 싸우지 않아요. 명령 1번에 <b>재갈</b> 1개가 들어요. 누구에게 시킬지 말하지 않으면 AI가 상성과 거리를 따져 알맞은 흑수를 보내요. 라운드를 깰 때마다 흑수가 한 명씩 합류하고, 휴식처에서 <b>흑수환</b>으로 시술하거나 물건을 살 수 있어요.</p>
+    </section>
+  </div>
+</main>
+
+<script src="js/data.js"></script>
+<script src="js/command.js"></script>
+<script src="js/game.js"></script>

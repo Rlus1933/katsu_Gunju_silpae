@@ -1,0 +1,435 @@
+'use strict';
+/* =============================================================
+   command.js — 채팅 명령을 알아듣고 흑수에게 일을 나눠 주는 부분
+   예) "진, 왼쪽을 맡아라" → 진에게 '왼쪽 구역 사수' 명령
+       "오른쪽 적을 우선으로 죽여라" → AI가 상성·거리를 따져 알맞은 흑수를 골라 보냄
+   ※ 인터넷 AI를 쓰지 않고, 정해 둔 낱말 규칙으로 문장을 해석함 (빠르고 오프라인에서도 동작)
+   ============================================================= */
+
+/* ---------- 1. 낱말 규칙 ---------- */
+const WORDS = {
+  guardMe: /(나를|날\s|날$|내\s?곁|내\s?옆|카츠를|호위)/,
+  attack: /(죽여|죽이|처치|처리|잡아|잡으|공격|쳐라|쳐|베어|베라|없애|박살|해치워|물어|노려|덮쳐|쓸어|끝내|부숴|쫓아|추격|들이받|태워|쏴|쏘아)/,
+  hold: /(맡아|맡겨|맡을|맡고|지켜|막아|막고|사수|담당|버텨|지키|봉쇄|틀어막|가\s?있어|가라|이동|올라가|내려가|가서)/,
+  follow: /(따라|모여|돌아와|돌아|집합|이리\s?와|복귀|후퇴|물러)/,
+  wait: /(멈춰|기다려|대기|거기\s?있어|가만히|멈추|정지|서\s?있어)/,
+  free: /(알아서|마음대로|맘대로|자유롭게|자유)/,
+  praise: /(잘했|고마워|고맙|수고|최고|믿는다|믿어|든든|훌륭|멋지|대단|좋았)/,
+  all: /(모두|다들|전원|전부|너희|흑수들|다\s?같이|모든)/,
+  priority: /(우선|먼저|최우선|부터)/,
+  transform: /(흑수화|변신|본모습|비장의)/,
+};
+// 방향 낱말
+const DIRS = [
+  ['both', /(양쪽|양\s?옆|좌우|양편)/],
+  ['left', /(왼쪽|왼편|좌측|서쪽)/],
+  ['right', /(오른쪽|오른편|우측|동쪽)/],
+  ['up', /(위층|위쪽|윗층|윗길|위에|위로|위를|위의|위\s|위$|상층|천장)/],
+  ['down', /(아래|밑|하층|아랫)/],
+  ['center', /(가운데|중앙|중간)/],
+  ['here', /(여기|이곳|이\s?자리)/],
+  ['front', /(앞쪽|앞에|앞의|앞을|앞\s)/],
+  ['back', /(뒤쪽|뒤에|뒤를|등\s?뒤|뒤\s)/],
+];
+const DIR_NAME = { left: '왼쪽', right: '오른쪽', up: '위쪽', down: '아래쪽', center: '가운데', here: '카츠 곁', front: '앞쪽', back: '뒤쪽' };
+// 적의 특징 낱말
+const TAG_WORDS = [
+  ['flying', /(날아|날짐승|나는\s?놈|하늘|공중|박쥐)/, '날아다니는 적'],
+  ['ranged', /(궁수|활|원거리|멀리서|쏘는)/, '원거리 적'],
+  ['armored', /(중갑|갑옷|단단|기사)/, '갑옷 입은 적'],
+  ['shield', /(방패)/, '방패병'],
+  ['fast', /(도적|빠른|날쌘)/, '빠른 적'],
+  ['swarm', /(슬라임|잔챙이|떼|무리)/, '무리'],
+];
+const TYPE_WORDS = [
+  ['assassin', /(암살자|도망)/], ['captain', /(대장)/], ['boss', /(보스|군주|가짜|왕\s|왕을|왕$)/], ['spear', /(창병)/],
+];
+const PICK_WORDS = [
+  ['weakest', /(약한|체력이\s?적|다\s?죽어)/], ['strongest', /(강한|센\s?놈|제일\s?센|큰\s?놈|덩치)/], ['nearest', /(가까운|가장\s?가까|코앞|근처)/],
+];
+const TAG_NAME = { flying: '날아다니는 적', ranged: '원거리 적', armored: '갑옷 입은 적', shield: '방패병', fast: '빠른 적', swarm: '무리', elite: '대장급 적', boss: '보스' };
+
+// 한 글자 이름이 다른 낱말의 일부로 쓰일 때 헷갈리지 않도록 막는 목록
+const NAME_BLACKLIST = {
+  사: ['이'], 해: ['도', '야', '서', '줘', '봐', '라', '요', ' 줘', ' 봐', ' 주'], 오: ['늘', '래'], 미: ['리', '안'],
+  인: ['간', '가'], 신: ['경'], 유: ['지'], 자: ['리', '식'], 진: ['짜', '심'], 말: ['해', '고', '하'], 소: ['리'],
+  양: ['쪽'], 개: ['의'], 용: ['서'], 서: ['쪽', '둘'],
+};
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/* ---------- 2. 이름 표시 ---------- */
+// 진은 호감도가 오르면 본명 "검지 서"가 밝혀짐
+function heuksuName(id) {
+  if (id === 'jin' && save.jin.revealed) return '검지 서';
+  return `흑수 - ${HEUKSU[id].sign}`;
+}
+
+/* ---------- 3. 문장 해석 ---------- */
+// 문장 속에서 흑수 이름 찾기
+function findNames(text) {
+  const found = [];
+  const pre = '(^|[\\s,.!?~\\-(:]|흑수)';
+  const post = '(?=$|[\\s,.!?~:)]|은|는|이|가|아|야|와|과|랑|하고|도|만|에게|한테|님|씨|여|의|을|를|부터)';
+  for (const id of save.team) {
+    const d = HEUKSU[id];
+    let names = d.names.slice();
+    if (id === 'jin' && save.jin.revealed) names = d.realNames.concat(names);
+    for (const nm of names) {
+      const m = new RegExp(pre + escapeRe(nm) + post).exec(text);
+      if (!m) continue;
+      const idx = m.index + m[1].length;
+      const after = text.slice(idx + nm.length, idx + nm.length + 2);
+      if (nm.length === 1 && NAME_BLACKLIST[nm] && NAME_BLACKLIST[nm].some(b => after.startsWith(b))) continue;
+      found.push({ id, idx });
+      break;
+    }
+  }
+  return found.sort((a, b) => a.idx - b.idx).map(f => f.id);
+}
+
+// 동료가 아닌 흑수 이름이 들어 있는지 (안내용)
+function findMissingNames(text) {
+  const out = [];
+  for (const id of ZODIAC) {
+    if (save.team.includes(id)) continue;
+    const d = HEUKSU[id];
+    const re = new RegExp('(^|[\\s,]|흑수\\s?-?\\s?)' + escapeRe(d.sign) + '(?=$|[\\s,]|은|는|이|가|아|야|에게|한테)');
+    if (re.test(text)) out.push(id);
+  }
+  return out;
+}
+
+// 이 맵에서만 쓰는 구역 이름 찾기 (긴 낱말부터 확인)
+function findStageZone(text) {
+  const zones = world.zones || [];
+  let best = null, bestLen = 0;
+  for (const z of zones) {
+    for (const k of z.keys) {
+      if (text.includes(k) && k.length > bestLen) { best = z; bestLen = k.length; }
+    }
+  }
+  return best;
+}
+
+// 한 덩어리(절)를 해석해서 무엇을 원하는지 정리
+function parseClause(text) {
+  const c = { raw: text, who: findNames(text), all: WORDS.all.test(text), act: null, dir: null, zone: null, tag: null, type: null, pick: null, prio: WORDS.priority.test(text) };
+  c.zone = findStageZone(text);
+  if (!c.zone) for (const [d, re] of DIRS) if (re.test(text)) { c.dir = d; break; }
+  for (const [t, re] of TAG_WORDS) if (re.test(text)) { c.tag = t; break; }
+  for (const [t, re] of TYPE_WORDS) if (re.test(text)) { c.type = t; break; }
+  for (const [p, re] of PICK_WORDS) if (re.test(text)) { c.pick = p; break; }
+  // "하늘/공중"은 공격 명령과 함께면 '날아다니는 적', 아니면 위쪽 구역
+  const atk = WORDS.attack.test(text);
+  if (c.tag === 'flying' && !atk && !c.type && /(하늘|공중)/.test(text) && !/박쥐|날아|날짐승/.test(text)) { c.tag = null; if (!c.zone && !c.dir) c.dir = 'up'; }
+
+  c.transform = WORDS.transform.test(text);
+  if ((WORDS.hold.test(text) || atk) && WORDS.guardMe.test(text)) c.act = 'guard';
+  else if (WORDS.wait.test(text)) c.act = 'wait';
+  else if (WORDS.follow.test(text)) c.act = 'follow';
+  else if (WORDS.free.test(text)) c.act = 'free';
+  else if (atk) c.act = (c.dir || c.zone || c.tag || c.type || c.pick) ? 'hunt' : (c.all ? 'free' : 'hunt');
+  else if (WORDS.hold.test(text)) c.act = (c.tag || c.type) ? 'hunt' : 'hold';
+  else if (WORDS.praise.test(text)) c.act = 'praise';
+  else if (c.zone || c.dir) c.act = 'hold';
+  else if (c.tag || c.type || c.pick) c.act = 'hunt';
+  if (c.transform && !c.act) c.act = 'transform';
+  return c;
+}
+
+// 전체 문장을 절로 나누기. "진은 왼쪽, 축은 오른쪽을 맡아" → 두 개의 절
+function parseCommand(text) {
+  const parts = [];
+  for (const sentence of text.split(/[.!?\n]|그리고/)) {
+    let carry = '';
+    for (const piece of sentence.split(',')) {
+      const p = (carry + ' ' + piece).trim();
+      if (!p) continue;
+      const pc = parseClause(p);
+      // 이름만 있는 조각("진,")은 다음 조각과 합침
+      if (!pc.act && !pc.dir && !pc.zone && !pc.tag && !pc.type) { carry = p; continue; }
+      parts.push(pc);
+      carry = '';
+    }
+    if (carry) parts.push(parseClause(carry));
+  }
+  // 동작 낱말이 없는 절은 뒤에 나오는 절의 동작을 물려받음
+  for (let i = parts.length - 1; i >= 0; i--) {
+    if (!parts[i].act || (parts[i].act === 'hold' && !WORDS.hold.test(parts[i].raw))) {
+      const nxt = parts.slice(i + 1).find(p => p.act && p.act !== 'praise');
+      if (nxt && (parts[i].dir || parts[i].zone || parts[i].tag || parts[i].type)) parts[i].act = nxt.act === 'guard' ? 'hold' : nxt.act;
+    }
+  }
+  return parts;
+}
+
+/* ---------- 4. 구역과 목표 계산 ---------- */
+// 해당 위치 근처에서 서 있을 수 있는 칸(아래가 막힌 빈칸) 찾기
+function findStand(px, py, maxDown = 16) {
+  const tx0 = Math.floor(px / T), ty0 = Math.max(1, Math.floor(py / T));
+  for (let dx = 0; dx <= 8; dx++) {
+    for (const s of dx === 0 ? [0] : [-dx, dx]) {
+      const tx = tx0 + s;
+      for (let ty = ty0; ty < ty0 + maxDown; ty++) {
+        if (tileAt(tx, ty) === 0 && tileAt(tx, ty - 1) === 0 && tileAt(tx, ty + 1) !== 0) return { x: tx * T + T / 2, y: (ty + 1) * T };
+      }
+    }
+  }
+  return null;
+}
+// 카츠 위쪽의 발 디딜 곳 찾기
+function findStandAbove(px, py) {
+  const tx0 = Math.floor(px / T), ty0 = Math.floor(py / T);
+  for (let up = 3; up < 16; up++) {
+    for (let dx = 0; dx <= 14; dx++) {
+      for (const s of dx === 0 ? [0] : [-dx, dx]) {
+        const tx = tx0 + s, ty = ty0 - up;
+        if (tileAt(tx, ty) === 0 && tileAt(tx, ty - 1) === 0 && tileAt(tx, ty + 1) !== 0) return { x: tx * T + T / 2, y: (ty + 1) * T };
+      }
+    }
+  }
+  return null;
+}
+
+// 방향(왼쪽, 위 등) 또는 맵 구역을 실제 사각형 영역과 서 있을 위치로 바꾸기
+function resolveZone(dir, zone) {
+  const K = katsu;
+  const kx = K.x + K.w / 2, ky = K.y + K.h;
+  if (zone) {
+    const rect = { x: zone.rect[0] * T, y: zone.rect[1] * T, w: zone.rect[2] * T, h: zone.rect[3] * T };
+    let anchor;
+    if (zone.anchor) anchor = { x: zone.anchor[0] * T + T / 2, y: (zone.anchor[1] + 1) * T };
+    else anchor = findStand(clamp(kx, rect.x + 8, rect.x + rect.w - 8), rect.y + 4, Math.ceil(rect.h / T) + 2) || { x: kx, y: ky };
+    return { name: zone.name, rect, anchor };
+  }
+  if (dir === 'front') dir = K.face > 0 ? 'right' : 'left';
+  if (dir === 'back') dir = K.face > 0 ? 'left' : 'right';
+  let rect, anchor;
+  switch (dir) {
+    case 'left':  rect = { x: kx - 230, y: ky - 90, w: 224, h: 140 }; anchor = findStand(kx - 56, ky - 20); break;
+    case 'right': rect = { x: kx + 6, y: ky - 90, w: 224, h: 140 }; anchor = findStand(kx + 56, ky - 20); break;
+    case 'up':    rect = { x: kx - 150, y: ky - 150, w: 300, h: 126 }; anchor = findStandAbove(kx, ky); break;
+    case 'down':  rect = { x: kx - 150, y: ky + 4, w: 300, h: 150 }; anchor = findStand(kx, ky + 12, 20); break;
+    default:      rect = { x: kx - 60, y: ky - 60, w: 120, h: 80 }; anchor = { x: kx, y: ky }; break;
+  }
+  return { name: DIR_NAME[dir] || '그곳', rect, anchor: anchor || { x: kx, y: ky } };
+}
+
+// 사냥 목표 조건(필터)을 만들기
+function makeFilter(c) {
+  const K = katsu;
+  const f = { pivot: { x: K.x + K.w / 2, y: K.y + K.h / 2 }, tag: c.tag, type: c.type, pick: c.pick || 'nearest', range: 300 };
+  let dir = c.dir;
+  if (dir === 'front') dir = K.face > 0 ? 'right' : 'left';
+  if (dir === 'back') dir = K.face > 0 ? 'left' : 'right';
+  if (['left', 'right', 'up', 'down'].includes(dir)) f.side = dir;
+  if (c.zone) { const z = resolveZone(null, c.zone); f.rect = z.rect; f.zoneName = z.name; }
+  if (f.rect || f.type) f.range = 99999;
+  // 사람이 읽는 설명
+  const bits = [];
+  if (f.zoneName) bits.push(f.zoneName);
+  if (f.side) bits.push(DIR_NAME[f.side]);
+  if (f.type) bits.push(ENEMY[f.type].name);
+  else if (f.tag) bits.push(TAG_NAME[f.tag]);
+  else if (c.pick === 'weakest') bits.push('약한 적');
+  else if (c.pick === 'strongest') bits.push('강한 적');
+  else bits.push(bits.length ? '적' : '가까운 적');
+  f.label = bits.join(' ');
+  return f;
+}
+
+function enemyTags(e) { return e.tagsNow || ENEMY[e.type].tags; }
+
+// 적이 조건에 맞는지 검사
+function enemyMatches(e, f) {
+  if (e.dead || e.spawnT > 0) return false;
+  const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
+  if (f.rect && !(cx >= f.rect.x - 12 && cx <= f.rect.x + f.rect.w + 12 && cy >= f.rect.y - 12 && cy <= f.rect.y + f.rect.h + 12)) return false;
+  if (f.side === 'left' && cx > f.pivot.x - 4) return false;
+  if (f.side === 'right' && cx < f.pivot.x + 4) return false;
+  if (f.side === 'up' && cy > f.pivot.y - 18) return false;
+  if (f.side === 'down' && cy < f.pivot.y + 10) return false;
+  if (f.type && e.type !== f.type) return false;
+  if (f.tag && !enemyTags(e).includes(f.tag)) return false;
+  if (Math.hypot(cx - f.pivot.x, cy - f.pivot.y) > f.range) return false;
+  return true;
+}
+
+/* ---------- 5. AI 판단: 어느 흑수를 보낼까 ---------- */
+// 흑수 h가 적 e를 상대하기에 얼마나 좋은지 점수 (높을수록 좋음)
+function matchScore(h, e) {
+  const d = HEUKSU[h.id];
+  const tags = enemyTags(e);
+  let s = d.good.some(t => tags.includes(t)) ? 2 : 0;
+  if (tags.includes('armored') && !d.good.includes('armored')) s -= 0.5;
+  if (tags.includes('flying') && d.kind === 'melee' && h.id !== 'myo') s -= 0.7;
+  if (h.id === 'mi') s -= 1.5;          // 미는 치유 담당이라 싸움에 잘 보내지 않음
+  return s;
+}
+function pickBest(cands, targets, n) {
+  const scored = cands.map(h => {
+    let best = -99, why = 'near';
+    for (const e of targets) {
+      const s = matchScore(h, e) - Math.hypot(e.x - h.x, e.y - h.y) / 120;
+      if (s > best) { best = s; why = matchScore(h, e) > 0 ? 'match' : 'near'; }
+    }
+    if (h.order.type === 'hold' || h.order.type === 'hunt') best -= 1;   // 이미 일하는 흑수는 덜 뽑음
+    return { h, s: best, why };
+  }).sort((a, b) => b.s - a.s);
+  return scored.slice(0, n);
+}
+
+/* ---------- 6. 명령 실행 ---------- */
+const ORDER_LABEL = { follow: '따라가기', guard: '카츠 호위', wait: '대기', free: '자유 전투' };
+
+function giveOrder(h, order) {
+  h.order = order;
+  h.target = null;
+  h.stuckT = 0;
+  if (hasItem('bell')) h.hasteT = 300;     // 은방울: 명령받으면 잠깐 빨라짐
+  // 미(양): 명령을 받으면 겁에 질려 그쪽으로 돌진
+  if (h.id === 'mi' && h.down <= 0 && order.type !== 'wait') {
+    let tx = cxOf(katsu) + katsu.face * 60;
+    if (order.zone) tx = order.zone.anchor.x;
+    else if (order.filter) { const t = world.enemies.find(e => enemyMatches(e, order.filter)); if (t) tx = cxOf(t); }
+    h.face = Math.sign(tx - cxOf(h)) || h.face;
+    h.chargeT = 40; h.hitSet = new Set();
+    say(h, '히익, 앞으로...!');
+  }
+}
+
+function reply(id, act) {
+  const L = LINES[id] && LINES[id][act];
+  if (L) chatLog(heuksuName(id), pick(L), HEUKSU[id].accent);
+}
+
+// 채팅창에 입력한 문장을 실행. 성공하면 true
+function executeCommand(text) {
+  text = text.trim();
+  if (!text) return false;
+  chatLog('카츠', text, '#ffe8a0');
+  const clauses = parseCommand(text);
+  const missing = findMissingNames(text);
+  if (missing.length && !clauses.some(c => c.who.length)) {
+    chatLog('안내', `${missing.map(id => '흑수 - ' + HEUKSU[id].sign).join(', ')}은(는) 아직 동료가 아니에요.`, '#a89cb8');
+    return false;
+  }
+  const isOrder = c => c.act && c.act !== 'praise';
+  const orders = clauses.filter(isOrder);
+  // 칭찬 / 부르기 (재갈을 쓰지 않음)
+  for (const c of clauses) {
+    if (c.act === 'praise') {
+      const ids = c.who.length ? c.who : ['jin'];
+      ids.forEach(id => { reply(id, 'praise'); if (id === 'jin') addAffinity(2, 'praise'); });
+    } else if (!c.act && c.who.length) c.who.forEach(id => reply(id, 'call'));
+  }
+  if (!orders.length) {
+    if (!clauses.some(c => c.act === 'praise' || c.who.length)) {
+      chatLog('안내', '흑수들이 고개를 갸웃합니다. 예: "진, 왼쪽을 맡아라" / "궁수를 먼저 처치해" / "모두 따라와"', '#a89cb8');
+    }
+    return false;
+  }
+  if (save.gag <= 0) {
+    chatLog('안내', '재갈이 없어 명령을 내릴 수 없어요. 흑수들은 마지막 명령대로 움직여요.', '#ff9a9a');
+    return false;
+  }
+
+  const avail = () => world.heuksu.filter(h => h.down <= 0);
+  let applied = false;
+  for (const c of orders) {
+    // 누구에게 시킬지 정하기
+    let who = c.who.map(id => world.heuksu.find(h => h.id === id)).filter(Boolean);
+    const downed = who.filter(h => h.down > 0);
+    downed.forEach(h => chatLog('안내', `${heuksuName(h.id)}은(는) 쓰러져 있어 움직일 수 없어요.`, '#a89cb8'));
+    who = who.filter(h => h.down <= 0);
+    if (c.all) who = avail();
+    const auto = !c.who.length && !c.all;
+
+    // 흑수화: 비장의 수단. 10초 동안 크게 강해짐 (흑수마다 60초에 한 번)
+    if (c.transform) {
+      if (auto) who = avail();
+      const ok = who.filter(h => h.transCd <= 0);
+      who.filter(h => h.transCd > 0).forEach(h => chatLog('안내', `${heuksuName(h.id)}은(는) 아직 흑수화할 수 없어요 (${Math.ceil(h.transCd / 60)}초 남음).`, '#a89cb8'));
+      ok.forEach(h => { h.transT = 600; h.transCd = 3600; smoke(cxOf(h), cyOf(h)); burst(cxOf(h), cyOf(h), HEUKSU[h.id].accent, 16, 2); });
+      if (ok.length) { chatLog('안내', `${ok.map(h => HEUKSU[h.id].sign).join('·')} 흑수화! 10초 동안 공격력 ×1.5, 속도 ×1.3`, '#ffb04a'); sfx.boom(); applied = true; }
+      if (c.act === 'transform') continue;
+    }
+    if (['follow', 'wait', 'free', 'guard'].includes(c.act)) {
+      if (auto) who = avail();
+      who.forEach(h => {
+        const o = { type: c.act, label: ORDER_LABEL[c.act] };
+        if (c.act === 'wait') o.pos = { x: h.x + h.w / 2, y: h.y + h.h };
+        giveOrder(h, o);
+      });
+      who.slice(0, 2).forEach(h => reply(h.id, c.act));
+      if (who.length > 2) chatLog('안내', `흑수 ${who.length}명에게 "${ORDER_LABEL[c.act]}" 명령을 내렸어요.`, '#a89cb8');
+      applied = applied || who.length > 0;
+      continue;
+    }
+
+    if (c.act === 'hold') {
+      // 양쪽: 두 무리로 나눔
+      if (c.dir === 'both') {
+        const zl = resolveZone('left'), zr = resolveZone('right');
+        let pair = who;
+        if (auto || pair.length < 2) {
+          const left = world.enemies.filter(e => enemyMatches(e, { pivot: { x: katsu.x, y: katsu.y }, side: 'left', range: 260 }));
+          const right = world.enemies.filter(e => enemyMatches(e, { pivot: { x: katsu.x, y: katsu.y }, side: 'right', range: 260 }));
+          const a = pickBest(avail(), left.length ? left : [{ x: zl.anchor.x, y: zl.anchor.y, type: 'slime' }], 1)[0];
+          const rest = avail().filter(h => !a || h !== a.h);
+          const b = pickBest(rest, right.length ? right : [{ x: zr.anchor.x, y: zr.anchor.y, type: 'slime' }], 1)[0];
+          pair = [a && a.h, b && b.h].filter(Boolean);
+        }
+        pair.forEach((h, i) => {
+          const z = i % 2 === 0 ? zl : zr;
+          giveOrder(h, { type: 'hold', zone: z, label: `${z.name} 사수` });
+          reply(h.id, 'hold');
+        });
+        applied = applied || pair.length > 0;
+        continue;
+      }
+      const z = resolveZone(c.dir || 'here', c.zone);
+      if (auto) {
+        const inZone = world.enemies.filter(e => enemyMatches(e, { pivot: { x: 0, y: 0 }, rect: z.rect, range: 99999 }));
+        const n = inZone.length > 4 ? 2 : 1;
+        const picks = pickBest(avail(), inZone.length ? inZone : [{ x: z.anchor.x, y: z.anchor.y, type: 'slime' }], n);
+        who = picks.map(p => p.h);
+        if (who.length) chatLog('AI 판단', `${z.name}에 ${inZone.length ? `적 ${inZone.length}명이 있어` : '적은 없지만'} ${who.map(h => HEUKSU[h.id].sign).join('·')}을(를) 보냈어요 (${picks[0].why === 'match' ? '상성 유리' : '가장 가까움'}).`, '#9ad8ff');
+      }
+      who.forEach(h => giveOrder(h, { type: 'hold', zone: z, label: `${z.name} 사수` }));
+      who.slice(0, 2).forEach(h => reply(h.id, 'hold'));
+      applied = applied || who.length > 0;
+      continue;
+    }
+
+    if (c.act === 'hunt') {
+      const f = makeFilter(c);
+      const targets = world.enemies.filter(e => enemyMatches(e, f));
+      if (!targets.length) {
+        chatLog('안내', `${f.label}이(가) 보이지 않아요.`, '#a89cb8');
+        continue;
+      }
+      if (auto) {
+        const team = avail();
+        let n = Math.max(1, Math.ceil(targets.length / 3));
+        if (c.prio) n += 1;
+        n = Math.min(n, Math.max(1, team.length - (team.length >= 3 ? 1 : 0)));
+        const picks = pickBest(team, targets, n);
+        who = picks.map(p => p.h);
+        if (who.length) {
+          const reason = picks[0].why === 'match' ? `${f.label} 상대로 상성이 좋아서` : '가장 가까이 있어서';
+          chatLog('AI 판단', `${reason} ${who.map(h => HEUKSU[h.id].sign).join('·')}을(를) 보냈어요.`, '#9ad8ff');
+        }
+      }
+      who.forEach(h => giveOrder(h, { type: 'hunt', filter: f, label: `${f.label} 처치` }));
+      who.slice(0, 2).forEach(h => reply(h.id, 'hunt'));
+      applied = applied || who.length > 0;
+    }
+  }
+
+  if (applied) {
+    save.gag--;
+    sfx.order();
+  }
+  return applied;
+}
