@@ -47,6 +47,7 @@
   #chatLog .line { background: rgba(10, 6, 16, 0.62); padding: 1px 6px; border-radius: 3px; transition: opacity 0.6s; overflow-wrap: anywhere; }
   #chatLog .line.old { opacity: 0; }
   #chatLog.open { bottom: 64px; max-height: 50%; pointer-events: auto; }
+  #chatLog.hide { visibility: hidden; }
   #chatLog.open .line.old { opacity: 0.85; }
 
   /* 명령 채팅창 */
@@ -178,7 +179,7 @@
     </section>
     <section>
       <h2>규칙</h2>
-      <p>주인공은 직접 싸우지 않아요. 명령 1번에 <b>재갈</b> 1개가 들어요. 누구에게 시킬지 말하지 않으면 AI가 상성과 거리를 따져 알맞은 흑수를 보내요. 라운드를 깰 때마다 흑수가 한 명씩 합류하고, 휴식처에서 <b>흑수환</b>으로 시술하거나 물건을 살 수 있어요.</p>
+      <p>주인공은 직접 싸우지 않아요. 명령 1번에 <b>재갈</b> 1개가 들어요. 싸우라는 명령을 받지 않은 흑수는 소극적으로 싸워요. 누구에게 시킬지 말하지 않으면 AI가 상성과 거리를 따져 알맞은 흑수를 보내요. 라운드를 깰 때마다 흑수가 한 명씩 합류하고, 휴식처에서 <b>흑수환</b>으로 시술하거나 물건을 살 수 있어요.</p>
     </section>
   </div>
 </main>

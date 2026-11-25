@@ -112,7 +112,7 @@ const KEYMAP = {
   ArrowLeft: ['left'], KeyA: ['left'], ArrowRight: ['right'], KeyD: ['right'],
   ArrowUp: ['up', 'jump'], KeyW: ['up', 'jump'], Space: ['jump', 'ok'], ArrowDown: ['down'], KeyS: ['down'],
   KeyE: ['interact', 'ok'], KeyJ: ['ok'], KeyX: ['ok'], Enter: ['enter', 'ok'],
-  Escape: ['back'], KeyK: ['back'], KeyN: ['mute'], KeyP: ['pause'],
+  Escape: ['back'], KeyK: ['back'], KeyN: ['mute'], KeyP: ['pause'], KeyG: ['gift'], KeyB: ['box'],
 };
 const input = {
   down: {}, taps: new Set(),
@@ -243,8 +243,6 @@ const SHOP_ITEMS = [
   { id: 'gag5',   kind: 'gag',    name: '재갈 꾸러미',     desc: '재갈 5개 (명령 5번)', price: 4, amount: 5 },
 ];
 const itemById = id => SHOP_ITEMS.find(i => i.id === id);
-// 진이 몰래 주는 추억의 물건 (효과 없음)
-const KEEPSAKES = ['흑수 진이 당신을 생각하며 깎은 나무 토막', '흑수 진이 주워 온 반들반들한 조약돌', '흑수 진이 몰래 접어 둔 종이학'];
 
 /* ---------- 8. 게임 상태 ---------- */
 let state = 'title';        // title / intro / play / result / hub / gameover / ending
@@ -715,6 +713,23 @@ function updateHeuksu(h) {
       tgt = nearestEnemyTo(cxOf(h), cyOf(h), 320);
       home = followSlot(h, false);
       break;
+    case 'fetch': {
+      // 보상 줍기: 가장 가까운 흑수환 조각이나 상자로 가서 줍거나 엶 (가는 동안 적은 무시)
+      const list = rewardsLeft(o.filter);
+      const r = list.sort((a, b) => Math.hypot(a.x - cxOf(h), a.y - (h.y + h.h)) - Math.hypot(b.x - cxOf(h), b.y - (h.y + h.h)))[0];
+      if (!r) {
+        h.order = { type: h.id === 'sul' ? 'guard' : 'follow', label: ORDER_LABEL[h.id === 'sul' ? 'guard' : 'follow'] };
+        say(h, '다 챙겼다.');
+        chatLog(heuksuName(h.id), '보상은 다 챙겼다. 돌아간다.', d.accent);
+        home = followSlot(h, false);
+        break;
+      }
+      home = { x: r.x, y: r.y };
+      const reach = { x: h.x - 4, y: h.y - 4, w: h.w + 8, h: h.h + 8 };
+      if (r.kind === 'orb' && overlap(reach, r.ref)) { r.ref.life = 0; save.hwan++; sfx.coin(); popText(cxOf(h), h.y - 6, '흑수환 +1', '#c89aff', 6); }
+      if (r.kind === 'chest' && overlap(reach, r.ref)) openChest(r.ref, h);
+      break;
+    }
   }
   h.target = tgt || null;
 
@@ -736,6 +751,9 @@ function updateHeuksu(h) {
   moveBody(h, h.dropT > 0);
 }
 
+// 싸우라는 명령(처치·사수·자유 전투·호위)을 직접 받은 흑수만 적극적으로 싸움
+const FIGHT_ORDERS = ['hunt', 'hold', 'free', 'guard'];
+const isFighting = h => !!(h.order.cmd && FIGHT_ORDERS.includes(h.order.type));
 // 적과 싸우기: 고유 기술을 먼저 확인하고, 아니면 다가가서 공격
 function engage(h, e) {
   const d = HEUKSU[h.id];
@@ -744,10 +762,11 @@ function engage(h, e) {
   const gapX = Math.max(0, Math.abs(dx) - (h.w + e.w) / 2);
   const gapY = Math.max(0, Math.abs(dy) - (h.h + e.h) / 2);
   h.face = Math.sign(dx) || h.face;
-  const P = h.st.dmg * powerMul(h);
+  const passive = !isFighting(h);                       // 명령이 없으면 소극적: 약하게, 드물게, 기술 없이
+  const P = h.st.dmg * powerMul(h) * (passive ? 0.4 : 1);
 
-  // ----- 고유 기술 -----
-  if (h.specCd <= 0) {
+  // ----- 고유 기술 (명령을 받았을 때만) -----
+  if (h.specCd <= 0 && !passive) {
     switch (h.id) {
       case 'jin': {   // 용의 숨결
         const inFront = world.enemies.filter(m => !m.dead && m.spawnT <= 0 && Math.sign(cxOf(m) - cxOf(h)) === h.face && Math.abs(cxOf(m) - cxOf(h)) < 44 && Math.abs(cyOf(m) - cyOf(h)) < 22);
@@ -832,7 +851,7 @@ function engage(h, e) {
   if (gapX <= reach && gapY <= (reach > 20 ? 18 : 6)) {
     h.vx *= 0.6;
     if (h.cd <= 0) {
-      h.cd = h.st.cd;
+      h.cd = Math.round(h.st.cd * (passive ? 1.8 : 1));
       h.atkFx = 10;
       heuksuHit(h, e, P, { knock: h.id === 'chuk' ? 3 : 1 });
       if (h.id === 'sa') { poison(e, h); h.lashes = [{ x: cxOf(e), y: cyOf(e), t: 8 }]; }
@@ -1100,23 +1119,33 @@ function updateProjs() {
 }
 function updatePickups() {
   const K = katsu;
+  const fetching = world.heuksu.some(h => h.order.type === 'fetch' && h.down <= 0);
   for (const p of world.pickups) {
-    p.life--;
+    if (!fetching) p.life--;
     const d = Math.hypot(cxOf(K) - p.x, cyOf(K) - p.y);
     if (d < 60) { p.x += (cxOf(K) - p.x) * 0.15; p.y += (cyOf(K) - p.y) * 0.15; }   // 카츠에게 끌려옴
     else { p.vy = Math.min(p.vy + GRAVITY, 4); p.vx *= 0.95; moveBody(p, false); }
     if (d < 8) { p.life = 0; save.hwan++; sfx.coin(); popText(cxOf(K), K.y - 8, '흑수환 +1', '#c89aff', 6); }
   }
   world.pickups = world.pickups.filter(p => p.life > 0);
-  for (const c of world.chests) {
-    if (c.open || !overlap(c, K)) continue;
-    c.open = true; sfx.pick();
-    const r = Math.random();
-    if (r < 0.4) { const n = 4 + Math.floor(Math.random() * 4); save.hwan += n; popText(cxOf(c), c.y - 8, `흑수환 +${n}`, '#c89aff'); chatLog('보물 상자', `흑수환 ${n}개를 얻었어요.`, '#ffe066'); }
-    else if (r < 0.75) { const n = 3 + Math.floor(Math.random() * 3); save.gag += n; popText(cxOf(c), c.y - 8, `재갈 +${n}`, '#ffe066'); chatLog('보물 상자', `재갈 ${n}개를 얻었어요.`, '#ffe066'); }
-    else { K.hp = K.maxHp; popText(cxOf(c), c.y - 8, '체력 회복', '#7dffa0'); chatLog('보물 상자', '약초를 먹고 체력을 모두 회복했어요.', '#ffe066'); }
-    burst(cxOf(c), c.y, '#ffe066', 12, 1.6);
-  }
+  for (const c of world.chests) if (!c.open && overlap(c, K)) openChest(c);
+}
+// 보물 상자 열기 (by: 연 흑수. 없으면 주인공이 연 것)
+function openChest(c, by) {
+  const K = katsu;
+  c.open = true; sfx.pick();
+  const who = by ? `${jo(heuksuName(by.id), '이', '가')} 가져온 상자` : '보물 상자';
+  const r = Math.random();
+  if (r < 0.4) { const n = 4 + Math.floor(Math.random() * 4); save.hwan += n; popText(cxOf(c), c.y - 8, `흑수환 +${n}`, '#c89aff'); chatLog(who, `흑수환 ${n}개를 얻었어요.`, '#ffe066'); }
+  else if (r < 0.75) { const n = 3 + Math.floor(Math.random() * 3); save.gag += n; popText(cxOf(c), c.y - 8, `재갈 +${n}`, '#ffe066'); chatLog(who, `재갈 ${n}개를 얻었어요.`, '#ffe066'); }
+  else { K.hp = K.maxHp; popText(cxOf(c), c.y - 8, '체력 회복', '#7dffa0'); chatLog(who, '약초로 {이름}의 체력을 모두 회복했어요.', '#ffe066'); }
+  burst(cxOf(c), c.y, '#ffe066', 12, 1.6);
+}
+// 아직 줍지 않은 보상 목록 (흑수환 조각과 닫힌 상자)
+function rewardsLeft(f) {
+  const list = world.pickups.filter(p => p.life > 0).map(p => ({ kind: 'orb', ref: p, x: p.x, y: p.y + 2 }))
+    .concat(world.chests.filter(c => !c.open).map(c => ({ kind: 'chest', ref: c, x: cxOf(c), y: c.y + c.h })));
+  return f ? list.filter(r => (!f.side || (f.side === 'left' ? r.x < f.pivot.x : f.side === 'right' ? r.x > f.pivot.x : f.side === 'up' ? r.y < f.pivot.y - 18 : r.y > f.pivot.y + 10))) : list;
 }
 function updateParticles() {
   for (const p of world.parts) { p.life--; p.vy += p.grav; p.x += p.vx; p.y += p.vy; }
@@ -1241,6 +1270,7 @@ function startStage(idx) {
   if (idx === 0) {
     chatLog('흑수 - 진', '...가자, {이름}.', HEUKSU.jin.accent);
     chatLog('안내', '엔터를 누르면 채팅창이 열려요. 흑수에게 말로 명령하세요. 명령 1번에 재갈 1개가 들어요.', '#9ad8ff');
+    chatLog('안내', '싸우라는 명령을 받지 않은 흑수는 소극적으로 싸워요 (약하게, 드물게).', '#9ad8ff');
   }
 }
 
@@ -1278,7 +1308,13 @@ function buildHub() {
 
 function updateHub() {
   world.time++;
+  if (world.popup) {
+    world.popup.t++;
+    if (world.popup.t > 20 && (input.pressed('ok') || input.pressed('interact') || input.pressed('back'))) world.popup = null;
+    return;
+  }
   if (menu) { updateMenu(); return; }
+  if (world.jinView) { updateJinView(); return; }
   updateKatsu();
   const K = katsu;
   for (const h of world.heuksu) {
@@ -1302,7 +1338,7 @@ function updateHub() {
   const near = hubNear();
   if (near && input.pressed('interact')) {
     if (near === 'merchant') openShopMenu();
-    else if (near === 'jin') openJinMenu();
+    else if (near === 'jin') openJinView();
     else if (near === 'door') startIntro();
   }
   world.cam.x = clamp(cxOf(K) - W / 2, 0, world.map.w * T - W);
@@ -1401,41 +1437,225 @@ function openEquipMenu(item) {
   });
 }
 
-// 진과 교류: 쓰다듬기, 선물 주기
-function openJinMenu() {
-  const jin = world.heuksu.find(h => h.id === 'jin');
-  openMenu({
-    title: heuksuName('jin'), sub: `호감도 ${save.jin.aff} / 100`,
-    items: [
-      { label: '쓰다듬기', sub: '머리를 쓰다듬어 줘요', act: () => petJin(jin) },
-      { label: '선물 주기', sub: '상점에서 산 선물을 줘요', act: () => openGiftMenu(jin) },
-      { label: '추억 상자', sub: `진에게 받은 물건 ${save.keepsakes.length}개`, act: openKeepsakes },
-      { label: '그만두기', act: closeMenu },
-    ],
-  });
-}
-const PET_LINES = ['...뭐 하는 거냐.', '...', '...계속해도 된다.', '흥.', '...손이 따뜻하군.', '{이름}, 넌 가끔 이상해.'];
-const PRANKS = [
-  '(진이 {이름}의 머리에 나뭇잎을 몰래 올려놓았다.)',
-  '(진이 쓰다듬으려는 손을 피했다가, 슬쩍 다시 머리를 들이민다.)',
-  '(진이 {이름}의 모자를 휙 가져가 높이 들고 있다... 결국 돌려준다.)',
-  '(진이 모르는 척 {이름}의 발을 살짝 걸었다. 넘어지기 전에 붙잡아 준다.)',
+/* ---------- 진과 교류: 진의 얼굴을 크게 보며 직접 누르기 ----------
+   누른 부위(삿갓, 뿔, 볼, 눈, 수염, 여의주, 목도리, 꼬리)에 따라 반응과 표정이 달라짐 */
+const JIN_PARTS = {
+  head:    { name: '머리 (삿갓)', verb: '쓰다듬기', expr: 'happy',     lines: ['...계속해도 된다.', '...삿갓 비뚤어진다.', '흥. ...손이 따뜻하군.', '...이번만이다.'] },
+  horn:    { name: '뿔',          verb: '만지기',   expr: 'surprised', lines: ['뿔은... 예민하다.', '...간지럽다. 그만.', '!'] },
+  eyes:    { name: '눈',          verb: '가리기',   expr: 'closed',    lines: ['...안 보인다.', '뭐 하는 거냐.', '...누군지 안다. {이름}.'] },
+  cheek:   { name: '볼',          verb: '꼬집기',   expr: 'pout', squish: 1, lines: ['...아프다.', '이게 무슨 짓이냐, {이름}.', '...너도 꼬집어 줄까.'],
+             prank: '(진이 {이름}의 볼을 똑같이 꼬집었다. ...조금 더 세게.)' },
+  whisker: { name: '수염',        verb: '당기기',   expr: 'pout',      lines: ['당기지 마라.', '...수염은 건드리지 마.', '(진이 수염을 홱 빼냈다.)'] },
+  orb:     { name: '여의주',      verb: '만지기',   expr: 'happy',     lines: ['...소중한 거다. 조심해.', '빛나지? ...흥.', '너라면 만져도 된다.'] },
+  scarf:   { name: '목도리',      verb: '당기기',   expr: 'surprised', lines: ['목도리 풀린다.', '...추운가? 나눠 줄 수도 있다.', '끌고 가지 마라.'],
+             prank: '(진이 목도리를 풀어 {이름}의 목에 둘둘 감아 버렸다.)' },
+  tail:    { name: '꼬리',        verb: '잡기',     expr: 'surprised', squish: 0.6, lines: ['...!', '꼬리는 반칙이다.', '놔라. ...천천히.'] },
+  body:    { name: '몸',          verb: '톡 치기',  expr: null,        lines: ['...왜.', '응.', '할 말 있나?'] },
+};
+const JIN_PART_ORDER = ['head', 'horn', 'eyes', 'cheek', 'whisker', 'orb', 'scarf', 'tail'];
+const JV = { cx: 112, base: 152, S: 7 };            // 큰 진을 그리는 위치와 배율
+const JV_BTNS = [
+  { label: '선물 주기 (G)', act: () => openGiftMenu(world.heuksu.find(h => h.id === 'jin')) },
+  { label: '추억 상자 (B)', act: () => openKeepsakes() },
+  { label: '돌아가기 (Esc)', act: () => { world.jinView = null; } },
 ];
-function petJin(jin) {
+const jvBtnRect = i => ({ x: 206, y: 128 + i * 15, w: 104, h: 13 });
+
+function openJinView() {
+  world.jinView = { expr: null, exprT: 0, squish: 0, sel: 0, line: '...왜, {이름}.', fx: [] };
+  sfx.tick();
+}
+// 화면 좌표를 진의 몸 기준 좌표로 바꿔서 어느 부위인지 판단
+function jinPartAt(sx, sy) {
+  const d = HEUKSU.jin, w = d.w, hh = d.h;
+  const x = (sx - JV.cx) / JV.S, y = (sy - JV.base) / JV.S;
+  const L = -w / 2, R = w / 2, top = -hh, eyeY = -hh / 2 - 0.6, scy = -Math.min(4.6, hh * 0.37);
+  const by = top + 0.6, hw = w / 2 + 3.4;
+  if (Math.hypot(x - (L - 6.2), y - (top + 1.5)) < 3) return 'orb';
+  if (y >= by - 8 && y <= by - 2.2 && Math.abs(x) >= 0.4 && Math.abs(x) <= 5.6) return 'horn';
+  if (x > R && x <= R + 6 && y >= eyeY - 0.8 && y <= eyeY + 5.5) return 'whisker';
+  if (x >= L - 9 && x < L - 0.3 && y >= -8.5 && y <= 0.8) return 'tail';
+  if (y >= by - 4.2 && y <= by + 1.4 && Math.abs(x) <= hw) return 'head';
+  if (Math.abs(x) <= 3.4 && Math.abs(y - eyeY) <= 1.5) return 'eyes';
+  if (x >= L - 0.6 && x <= R + 0.6 && y >= scy && y <= 0.6) return 'scarf';
+  if (x >= L && x <= R && y >= eyeY + 0.6 && y < scy) return 'cheek';
+  if (x >= L && x <= R && y >= top && y <= 0) return 'body';
+  return null;
+}
+// 한 부위를 누름: 반응 대사, 표정, 호감도, 가끔 장난과 답례 선물
+function pokeJin(part, sx, sy) {
+  const P = JIN_PARTS[part], v = world.jinView;
+  const prank = P.prank && Math.random() < 0.25;
+  v.line = prank ? P.prank : pick(P.lines);
+  v.expr = prank ? 'happy' : P.expr; v.exprT = 100;
+  if (P.squish) v.squish = P.squish;
+  for (let i = 0; i < 6; i++) v.fx.push({ x: sx, y: sy, vx: rand(-0.8, 0.8), vy: rand(-1, -0.2), life: 26, c: part === 'cheek' || part === 'whisker' ? '#ffb0a0' : '#bfe2f2' });
+  chatLog(heuksuName('jin'), v.line, HEUKSU.jin.accent);
   world.petCount++;
-  const prank = Math.random() < 0.22;
-  const line = prank ? pick(PRANKS) : pick(PET_LINES);
-  say(jin, prank ? '...후.' : line);
-  chatLog(heuksuName('jin'), line, HEUKSU.jin.accent);
-  burst(cxOf(jin), jin.y - 2, '#ff9aa8', 6, 0.8);
-  if (world.petCount <= 3) addAffinity(2, 'pet');
-  if (Math.random() < 0.15) jinGift(jin);
-  menu.sub = `호감도 ${save.jin.aff} / 100`;
+  if (world.petCount <= 6 && part !== 'whisker') addAffinity(part === 'head' ? 2 : 1, 'poke');
+  sfx.tick();
+  if (Math.random() < 0.08) jinGift(world.heuksu.find(h => h.id === 'jin'));
   writeSave();
 }
+function updateJinView() {
+  const v = world.jinView;
+  if (v.exprT > 0 && --v.exprT === 0) v.expr = null;
+  v.squish *= 0.9;
+  for (const p of v.fx) { p.x += p.vx; p.y += p.vy; p.life--; }
+  v.fx = v.fx.filter(p => p.life > 0);
+  const n = JIN_PART_ORDER.length;
+  if (input.pressed('left')) { v.sel = (v.sel + n - 1) % n; sfx.tick(); }
+  if (input.pressed('right')) { v.sel = (v.sel + 1) % n; sfx.tick(); }
+  if (input.pressed('ok') || input.pressed('interact')) pokeJin(JIN_PART_ORDER[v.sel], JV.cx, JV.base - 40);
+  if (input.pressed('gift')) JV_BTNS[0].act();
+  if (input.pressed('box')) JV_BTNS[1].act();
+  if (input.pressed('back')) world.jinView = null;
+}
+function handleJinTap(lx, ly) {
+  const i = JV_BTNS.findIndex((b, k) => { const r = jvBtnRect(k); return lx >= r.x && lx <= r.x + r.w && ly >= r.y && ly <= r.y + r.h; });
+  if (i >= 0) { JV_BTNS[i].act(); return; }
+  const part = jinPartAt(lx, ly);
+  if (part) { const k = JIN_PART_ORDER.indexOf(part); if (k >= 0) world.jinView.sel = k; pokeJin(part, lx, ly); }
+}
+function drawJinView() {
+  const v = world.jinView;
+  px(0, 0, W, H, 'rgba(10,6,16,0.86)');
+  // 진 뒤의 은은한 빛
+  const g = ctx.createRadialGradient(JV.cx, JV.base - 40, 4, JV.cx, JV.base - 40, 80);
+  g.addColorStop(0, 'rgba(127,180,210,0.22)'); g.addColorStop(1, 'rgba(127,180,210,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 210, H);
+  ctx.save(); ctx.translate(JV.cx, JV.base); ctx.scale(JV.S, JV.S);
+  const d = HEUKSU.jin;
+  drawHeuksu({ id: 'jin', face: 1, hurtT: 0, down: 0, atkFx: 0, expr: v.expr, squish: v.squish }, -d.w / 2, -d.h);
+  ctx.restore();
+  for (const p of v.fx) { ctx.globalAlpha = p.life / 26; px(p.x, p.y, 2, 2, p.c); }
+  ctx.globalAlpha = 1;
+  // 오른쪽: 이름, 호감도, 대사, 고른 부위, 버튼
+  text(heuksuName('jin'), 206, 10, 12, HEUKSU.jin.accent);
+  text(`호감도 ${save.jin.aff} / 100`, 206, 27, 7, '#c8bcd8');
+  px(206, 37, 104, 4, '#2a2038'); px(206, 37, Math.round(104 * save.jin.aff / 100), 4, HEUKSU.jin.accent);
+  frame(204, 47, 110, 36, '#f4eee0', '#2a2030');
+  wrapText(fmt(v.line), 102, 7).slice(0, 3).forEach((l, i) => text(l, 208, 50 + i * 10, 7, '#2a2030', 'left', false));
+  const sp = JIN_PARTS[JIN_PART_ORDER[v.sel]];
+  text('진을 직접 눌러 보세요', 206, 90, 7, '#9ad8ff');
+  text(`← → 고르기: ${sp.name} (${sp.verb}) · E`, 206, 102, 6.5, '#e8e0f0');
+  text('머리·뿔·눈·볼·수염·여의주·목도리·꼬리', 206, 113, 6, '#8a7ca0');
+  JV_BTNS.forEach((b, i) => { const r = jvBtnRect(i); frame(r.x, r.y, r.w, r.h, '#231a30', '#5a4a6e'); text(b.label, r.x + r.w / 2, r.y + 2.5, 7, '#ffffff', 'center', false); });
+}
+
+/* ---------- 진의 답례 선물 ----------
+   추억 물건과 장신구는 한 번 받으면 다시 받지 않음 (재갈·흑수환은 여러 번 받을 수 있음) */
+const JIN_KEEPSAKES = [
+  { id: 'wood',   name: '나무 토막',         desc: '흑수 진이 당신을 생각하며 깎은 나무 토막' },
+  { id: 'pebble', name: '반들반들한 조약돌', desc: '흑수 진이 주워 온 반들반들한 조약돌' },
+  { id: 'crane',  name: '종이학',            desc: '흑수 진이 몰래 접어 둔 종이학' },
+];
+function jinGift(jin) {
+  const unique = JIN_KEEPSAKES.filter(k => !save.keepsakes.includes(k.desc)).map(k => ({ keep: k }))
+    .concat(SHOP_ITEMS.filter(i => i.kind === 'katsu' && !hasItem(i.id)).map(i => ({ item: i })));
+  let gift;
+  if (unique.length && Math.random() < 0.65) {
+    const g = pick(unique);
+    if (g.keep) { save.keepsakes.push(g.keep.desc); gift = { icon: g.keep.id, name: g.keep.name, desc: g.keep.desc + ' · 추억 상자에 보관했어요' }; }
+    else { save.items.push(g.item.id); gift = { icon: g.item.id, name: g.item.name, desc: g.item.desc }; }
+  } else if (Math.random() < 0.5) { save.gag += 3; gift = { icon: 'gag', name: '재갈 3개', desc: '명령을 3번 더 내릴 수 있어요' }; }
+  else { save.hwan += 5; gift = { icon: 'hwan', name: '흑수환 5개', desc: '시술을 받거나 물건을 살 때 써요' }; }
+  chatLog(heuksuName('jin'), '...이거, 가져라.', HEUKSU.jin.accent);
+  chatLog('안내', `진에게서 ${gift.name}을(를) 받았어요!`, '#ffe066');
+  if (jin) say(jin, '...이거, 가져라.');
+  if (world.jinView) { world.jinView.line = '...이거, 가져라. 별거 아니다.'; world.jinView.expr = 'happy'; world.jinView.exprT = 120; }
+  world.popup = Object.assign(gift, { t: 0 });
+  sfx.pick();
+  writeSave();
+}
+// 선물 받은 팝업: 선물 그림을 크게 보여 줌
+function drawPopup() {
+  const p = world.popup;
+  px(0, 0, W, H, 'rgba(8,5,12,0.72)');
+  const k = Math.min(1, p.t / 12);
+  frame(80, 24, 160, 132, '#1e1628', '#c9a54a');
+  text('흑수 - 진의 선물', W / 2, 30, 9, HEUKSU.jin.accent, 'center');
+  const g = ctx.createRadialGradient(W / 2, 80, 2, W / 2, 80, 34);
+  g.addColorStop(0, 'rgba(255,230,160,0.28)'); g.addColorStop(1, 'rgba(255,230,160,0)');
+  ctx.fillStyle = g; ctx.fillRect(100, 46, 120, 68);
+  drawGiftIcon(p.icon, W / 2, 80, 3.2 * (0.6 + 0.4 * k));
+  text(p.name, W / 2, 112, 10, '#ffe8a0', 'center');
+  wrapText(p.desc, 148, 6.5).slice(0, 2).forEach((l, i) => text(l, W / 2, 126 + i * 9, 6.5, '#e8e0f0', 'center', false));
+  if (p.t > 20 && tick % 50 < 36) text('E / 화면을 눌러 닫기', W / 2, 146, 6, '#a89cb8', 'center', false);
+}
+// 선물 그림 (매끄러운 선과 면)
+function drawGiftIcon(id, cx, cy, s) {
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s);
+  switch (id) {
+    case 'gag':      // 재갈: 쇠막대 양 끝에 고리, 가죽끈
+      vRibbon('#5a4432', -7.4, 0, -9, -2.5, -9.6, -6, 1.2, 0.8); vRibbon('#5a4432', 7.4, 0, 9, -2.5, 9.6, -6, 1.2, 0.8);
+      vLine(HK.steel, 1.4, [-5.6, 0, 5.6, 0]); vLine('#ffffff', 0.3, [-5, -0.4, 5, -0.4]);
+      for (const sx of [-6.6, 6.6]) { ctx.beginPath(); ctx.arc(sx, 0, 1.6, 0, Math.PI * 2); ctx.strokeStyle = HK.steel; ctx.lineWidth = 0.7; ctx.stroke(); }
+      break;
+    case 'hwan': {   // 흑수환: 종이 위의 검보랏빛 환약
+      vPath('#d8cfb8', () => { ctx.moveTo(0, -5); ctx.lineTo(6, 0); ctx.lineTo(0, 5); ctx.lineTo(-6, 0); ctx.closePath(); });
+      const gg = ctx.createRadialGradient(-1, -1.2, 0.3, 0, 0, 3.4); gg.addColorStop(0, '#7a5a9a'); gg.addColorStop(1, '#1e1428');
+      vCircle(gg, 0, 0, 3.2); vCircle('rgba(255,255,255,0.7)', -1.1, -1.2, 0.6);
+      break;
+    }
+    case 'coat':     // 낡은 외투
+      vPath('#4a4038', () => { ctx.moveTo(-3, -5); ctx.lineTo(3, -5); ctx.lineTo(6, 5); ctx.lineTo(-6, 5); ctx.closePath(); });
+      vPath('#5e5246', () => { ctx.moveTo(-3, -5); ctx.lineTo(0, -1); ctx.lineTo(3, -5); ctx.closePath(); });
+      vLine('#2e2824', 0.4, [0, -1, 0, 5]); vRound('#6a5c4c', -4.6, 1.5, 2.2, 1.6, 0.4);
+      break;
+    case 'sandal':   // 가벼운 짚신
+      vPath('#b89a62', () => ctx.ellipse(0, 1, 3.2, 5.6, 0.25, 0, Math.PI * 2));
+      for (let i = -3; i <= 4; i += 1.4) vLine('#8a7044', 0.3, [-2.6, i, 2.6, i - 0.6]);
+      vCurve('#7a2e2e', 0.6, -2.6, -2, 0, -5.6, 2.6, -2.6);
+      break;
+    case 'pouch':    // 재갈 주머니
+      vPath('#6e4a32', () => ctx.ellipse(0, 1.4, 4.6, 4, 0, 0, Math.PI * 2));
+      vPath('#5a3a26', () => { ctx.moveTo(-2.4, -2); ctx.lineTo(2.4, -2); ctx.lineTo(1.6, -4.2); ctx.lineTo(-1.6, -4.2); ctx.closePath(); });
+      vLine('#c9a54a', 0.5, [-2.4, -2, 2.4, -2]); vCurve('#c9a54a', 0.4, 2.4, -2, 4.6, -3, 4, -5.4);
+      break;
+    case 'seal':     // 주인의 인장
+      vRound('#c9a54a', -3.4, -5.4, 6.8, 6.2, 1); vRound('#9c3a3a', -4, 0.6, 8, 3.4, 0.8);
+      vLine('#7a5a20', 0.5, [-1.8, -3.6, 1.8, -3.6]); vLine('#7a5a20', 0.5, [0, -4.8, 0, -1.6]);
+      break;
+    case 'bell':     // 은방울
+      vPath('#c8ccd4', () => { ctx.moveTo(0, -5); ctx.quadraticCurveTo(4.4, -4.6, 4.6, 2.4); ctx.lineTo(-4.6, 2.4); ctx.quadraticCurveTo(-4.4, -4.6, 0, -5); });
+      vRound('#a8acb6', -5, 2, 10, 1.4, 0.6); vCircle('#8a8e98', 0, 4.2, 1.1); vLine('#ffffff', 0.4, [-2.2, -3, -2.8, 0.8]);
+      ctx.beginPath(); ctx.arc(0, -5.6, 1, Math.PI, 0); ctx.strokeStyle = '#9ad8ff'; ctx.lineWidth = 0.5; ctx.stroke();
+      break;
+    case 'charm':    // 호신 부적
+      vRound('#d8c26a', -3.4, -6, 6.8, 12, 0.5);
+      vCurve('#9c3a3a', 0.6, -1.8, -4, 2, -2.6, -1.4, -0.8); vCurve('#9c3a3a', 0.6, 1.8, 0.4, -2, 1.8, 1.6, 4);
+      vLine('#9c3a3a', 0.4, [0, -5, 0, 5]);
+      break;
+    case 'wood': {   // 진이 깎은 나무 토막: 주인공을 닮은 작은 네모 인형
+      vRibbon('#7a5a36', -3.4, -2.6, -5.4, -0.6, -4.8, 3.6, 2.4, 1.6);                      // 꽁지머리
+      vRound('#b08a5a', -3.6, -3.6, 7.2, 7.2, 1.2);
+      vPath('#8e6a40', () => { ctx.moveTo(-3.6, -1.8); ctx.quadraticCurveTo(0, -5.6, 3.6, -2.2); ctx.lineTo(3.6, -3); ctx.quadraticCurveTo(0, -4.8, -3.6, -3.4); ctx.closePath(); });
+      vCircle('#4a3220', -1.2, -0.2, 0.45); vCircle('#4a3220', 1.2, -0.2, 0.45);
+      for (const yy of [1.6, 2.6]) vLine('rgba(90,60,30,0.5)', 0.25, [-3, yy, 3, yy + 0.3]);
+      vLine('rgba(255,235,200,0.4)', 0.3, [-2.6, -3.2, 2.4, -3.2]);
+      break;
+    }
+    case 'pebble':   // 반들반들한 조약돌
+      vPath('#8c8e96', () => ctx.ellipse(0, 0.6, 5.4, 3.8, -0.2, 0, Math.PI * 2));
+      vPath('#a6a8b0', () => ctx.ellipse(-0.8, -0.2, 3.6, 2.2, -0.2, 0, Math.PI * 2));
+      vPath('rgba(255,255,255,0.65)', () => ctx.ellipse(-2, -1.2, 1.2, 0.5, -0.3, 0, Math.PI * 2));
+      break;
+    case 'crane':    // 종이학
+      vPath('#e8e4dc', () => { ctx.moveTo(-6, 1); ctx.lineTo(0, -1); ctx.lineTo(1.6, 3); ctx.closePath(); });
+      vPath('#d4cfc4', () => { ctx.moveTo(0, -1); ctx.lineTo(1.6, -6.4); ctx.lineTo(2.6, 0.6); ctx.closePath(); });
+      vPath('#f4f0e8', () => { ctx.moveTo(1.6, 3); ctx.lineTo(6, -2.4); ctx.lineTo(6.6, -1.6); ctx.lineTo(2.6, 0.6); ctx.closePath(); });
+      vPath('#c4bfb4', () => { ctx.moveTo(-6, 1); ctx.lineTo(-6.8, -1.8); ctx.lineTo(-5, 0.4); ctx.closePath(); });
+      vLine('#bfe2f2', 0.25, [-3, 0.3, 0.8, 1.2]);
+      break;
+    default: vCircle('#c9a54a', 0, 0, 3);
+  }
+  ctx.restore();
+}
+
 function openGiftMenu(jin) {
   const owned = SHOP_ITEMS.filter(i => i.kind === 'gift' && save.gifts[i.id] > 0);
-  if (!owned.length) { toast('줄 선물이 없어요. 상인에게서 살 수 있어요.', '#ff9a9a'); return; }
+  if (!owned.length) { toast('줄 선물이 없어요. 상인에게서 살 수 있어요.', '#ff9a9a'); if (world.jinView) world.jinView.line = '(줄 선물이 없다. 상인에게서 살 수 있다.)'; return; }
   openMenu({
     title: '선물 주기', sub: '무엇을 줄까요?',
     items: owned.map(i => ({
@@ -1444,35 +1664,26 @@ function openGiftMenu(jin) {
         save.gifts[i.id]--;
         addAffinity(i.aff, 'gift');
         const line = pick(['...받아 두지.', '...고맙다.', '이런 걸 왜... 아니, 됐다. 받지.', '...잘 쓰마.']);
-        say(jin, line); chatLog(heuksuName('jin'), line, HEUKSU.jin.accent);
+        if (jin) say(jin, line);
+        chatLog(heuksuName('jin'), line, HEUKSU.jin.accent);
+        if (world.jinView) { world.jinView.line = line; world.jinView.expr = 'happy'; world.jinView.exprT = 120; }
         sfx.pick();
         closeMenu();
-        if (menu) menu.sub = `호감도 ${save.jin.aff} / 100`;
         if (Math.random() < 0.3) jinGift(jin);
         writeSave();
       },
     })).concat([{ label: '돌아가기', act: closeMenu }]),
   });
 }
-// 진이 되려 카츠에게 주는 선물
-function jinGift(jin) {
-  const r = Math.random();
-  let msg;
-  if (r < 0.3) { save.gag += 3; msg = '재갈 3개'; }
-  else if (r < 0.6) { save.hwan += 5; msg = '흑수환 5개'; }
-  else if (r < 0.72) {
-    const pool = SHOP_ITEMS.filter(i => i.kind === 'katsu' && !hasItem(i.id));
-    if (pool.length) { const it = pick(pool); save.items.push(it.id); msg = `${it.name} (${it.desc})`; }
-    else { save.hwan += 8; msg = '흑수환 8개'; }
-  } else { const k = pick(KEEPSAKES); save.keepsakes.push(k); msg = `"${k}"`; }
-  chatLog(heuksuName('jin'), '...이거, 가져라.', HEUKSU.jin.accent);
-  chatLog('안내', `진에게서 ${msg}을(를) 받았어요!`, '#ffe066');
-  say(jin, '...이거, 가져라.');
-  toast(`진이 선물을 줬어요: ${msg}`);
-}
 function openKeepsakes() {
   const list = save.keepsakes.length ? save.keepsakes : ['(아직 받은 물건이 없어요)'];
-  openMenu({ title: '추억 상자', sub: '효과는 없지만 소중한 물건들', items: list.map(k => ({ label: k, act: () => {} })).concat([{ label: '닫기', act: closeMenu }]) });
+  openMenu({
+    title: '추억 상자', sub: '효과는 없지만 소중한 물건들. 고르면 크게 볼 수 있어요',
+    items: list.map(k => {
+      const ks = JIN_KEEPSAKES.find(x => x.desc === k);
+      return { label: ks ? ks.name : k, sub: ks ? ks.desc : '', act: () => { if (ks) world.popup = { icon: ks.id, name: ks.name, desc: ks.desc, t: 0 }; } };
+    }).concat([{ label: '닫기', act: closeMenu }]),
+  });
 }
 
 /* ---------- 22. 화면 전환 ---------- */
@@ -1527,6 +1738,7 @@ function handleTap(lx, ly) {
   if (state === 'result' && screenT > 30) return buildHub();
   if (state === 'gameover' && screenT > 40) { if (ly < 125) retryStage(); else state = 'title'; return; }
   if (state === 'ending' && screenT > 120) { state = 'title'; return; }
+  if (state === 'hub' && world.popup) { if (world.popup.t > 20) world.popup = null; return; }
   if (state === 'hub' && menu) {
     const r = menuRows();
     const i = r.findIndex(row => ly >= row.y && ly < row.y + row.h && lx > row.x && lx < row.x + row.w);
@@ -1534,10 +1746,11 @@ function handleTap(lx, ly) {
     else if (lx > 262 && ly < 30) closeMenu();
     return;
   }
+  if (state === 'hub' && world.jinView) { handleJinTap(lx, ly); return; }
   if (state === 'hub' && !menu) {
     // 휴식처에서는 화면을 눌러 근처의 대상과 상호작용
     const near = hubNear();
-    if (near === 'merchant') openShopMenu(); else if (near === 'jin') openJinMenu(); else if (near === 'door') startIntro();
+    if (near === 'merchant') openShopMenu(); else if (near === 'jin') openJinView(); else if (near === 'door') startIntro();
   }
 }
 function titleOptions() {
@@ -1576,7 +1789,7 @@ function update() {
   if (input.pressed('enter') && !chatOpen) { openChat(); return; }
   if (input.pressed('pause')) paused = !paused;
   if (paused) return;
-  if (chatOpen && (++slow % 3 !== 0)) return;   // 채팅 중에는 시간이 1/3로 느려짐
+  if (chatOpen && (++slow % 5 !== 0)) return;   // 채팅 중에는 시간이 1/5로 느려짐
   if (world.banner && --world.banner.t <= 0) world.banner = null;
   if (world.shake > 0) world.shake = Math.max(0, world.shake - 0.5);
   if (world.dying > 0) { updateParticles(); if (--world.dying === 0) gameOver(); return; }
@@ -1770,6 +1983,15 @@ function vRibbon(color, x0, y0, cx, cy, x1, y1, w0, w1) {
   for (let i = n; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
   ctx.closePath(); ctx.fillStyle = color; ctx.fill();
 }
+function drawExprEyes(expr, ex, ey, gap, col) {
+  for (const s2 of [-1, 1]) {
+    const x = ex + s2 * gap;
+    if (expr === 'happy') { ctx.beginPath(); ctx.arc(x, ey + 0.5, 0.75, Math.PI * 1.15, Math.PI * 1.85); ctx.strokeStyle = col; ctx.lineWidth = 0.4; ctx.lineCap = 'round'; ctx.stroke(); }
+    else if (expr === 'closed') vLine(col, 0.4, [x - 0.7, ey, x + 0.7, ey]);
+    else if (expr === 'pout') vLine(col, 0.4, [x + s2 * 0.6, ey - 0.7, x - s2 * 0.5, ey, x + s2 * 0.6, ey + 0.7]);   // 찡그린 눈 > <
+    else if (expr === 'surprised') vPath(col, () => ctx.ellipse(x, ey, 0.85, 1.25, 0, 0, Math.PI * 2));
+  }
+}
 function drawHeuksu(h, ox, oy) {
   const d = HEUKSU[h.id], st = HK_STYLE[h.id];
   const w = d.w, hh = d.h, A = d.accent, id = h.id;
@@ -1780,6 +2002,7 @@ function drawHeuksu(h, ox, oy) {
   ctx.save();
   ctx.translate(X, Y);
   ctx.scale(f, 1);
+  if (h.squish) ctx.scale(1 + h.squish * 0.12, 1 - h.squish * 0.12);   // 꼬집으면 찌그러짐
   const L = -w / 2, R = w / 2, top = -hh;         // 몸의 왼쪽(등)·오른쪽(얼굴)·윗면
 
   if (h.down > 0) {
@@ -1922,7 +2145,8 @@ function drawHeuksu(h, ox, oy) {
   ctx.shadowColor = A; ctx.shadowBlur = 4;
   const eh = blink ? 0.25 : (id === 'jin' ? 1.05 : 0.9);
   const eyeCol = A;
-  if (st.oneEye) vPath(eyeCol, () => ctx.ellipse(eyeX, eyeY, 0.65, eh, 0, 0, Math.PI * 2));
+  if (h.expr) drawExprEyes(h.expr, eyeX, eyeY, gap, eyeCol);
+  else if (st.oneEye) vPath(eyeCol, () => ctx.ellipse(eyeX, eyeY, 0.65, eh, 0, 0, Math.PI * 2));
   else for (const s2 of [-1, 1]) vPath(eyeCol, () => ctx.ellipse(eyeX + s2 * gap, eyeY, id === 'jin' ? 0.75 : 0.6, eh, 0, 0, Math.PI * 2));
   ctx.restore();
   if (id === 'jin') {
@@ -2141,6 +2365,9 @@ function drawTiles() {
 
 /* ---------- 26. 화면 그리기 ---------- */
 function render() {
+  // 진 교류 화면·선물 팝업·메뉴가 열려 있으면 채팅 기록을 잠시 숨김 (그림을 가리지 않게)
+  const cover = state === 'hub' && world && (world.jinView || world.popup || menu);
+  if (chatLogEl.classList.contains('hide') !== !!cover) chatLogEl.classList.toggle('hide', !!cover);
   ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
   ctx.imageSmoothingEnabled = false;
   switch (state) {
@@ -2149,7 +2376,7 @@ function render() {
     case 'intro': return drawIntro();
     case 'result': return drawResult();
     case 'ending': return drawEnding();
-    case 'hub': drawWorldScene(); drawHubHUD(); if (menu) drawMenu(); return;
+    case 'hub': drawWorldScene(); drawHubHUD(); if (world.jinView) drawJinView(); if (menu) drawMenu(); if (world.popup) drawPopup(); return;
   }
   drawWorldScene();
   drawHUD();
@@ -2273,7 +2500,7 @@ function drawHUD() {
     text(d.sign, x, y - 1, 7, h.down > 0 ? '#6a5c80' : d.accent);
     px(x + 9, y + 2, 20, 3, '#120c18');
     px(x + 9, y + 2, Math.round(20 * h.hp / h.maxHp), 3, h.down > 0 ? '#5a4a60' : '#7dd87a');
-    if (chatOpen) text(h.down > 0 ? '쓰러짐' : (h.transT > 0 ? '[흑수화] ' : '') + h.order.label, x + 32, y - 1, 6.5, h.transT > 0 ? '#ffb04a' : '#e8e0f0');
+    if (chatOpen) text(h.down > 0 ? '쓰러짐' : (h.transT > 0 ? '[흑수화] ' : '') + h.order.label + (isFighting(h) ? '' : ' (소극적)'), x + 32, y - 1, 6.5, h.transT > 0 ? '#ffb04a' : isFighting(h) ? '#e8e0f0' : '#9a8cb0');
   });
   // 오른쪽 위: 라운드와 목표
   text(`ROUND ${world.idx + 1}/13 · ${world.stage.name}`, W - 5, 3, 7, '#e8e0f0', 'right');
@@ -2324,7 +2551,7 @@ function drawHubHUD() {
   drawCurrency(5, 15);
   text(`다음: ROUND ${save.stage + 1}/13 · ${STAGES[save.stage].name}`, W - 5, 3, 7, '#e8e0f0', 'right');
   text(`${RANKS[save.rank].title} · 흑수 ${save.team.length}명`, W - 5, 13, 6.5, '#c8bcd8', 'right');
-  if (menu) return;
+  if (menu || world.jinView) return;
   const near = hubNear();
   const label = near === 'merchant' ? 'E: 상점 이용하기' : near === 'jin' ? `E: ${heuksuName('jin')}과(와) 교류하기` : near === 'door' ? `E: ROUND ${save.stage + 1}로 출발` : null;
   if (label && tick % 50 < 40) text(label, W / 2, 150, 8, '#ffe8a0', 'center');

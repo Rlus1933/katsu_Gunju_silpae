@@ -9,7 +9,7 @@
 /* ---------- 1. 낱말 규칙 ---------- */
 const WORDS = {
   guardMe: /(나를|날\s|날$|내\s?곁|내\s?옆|호위)/,
-  attack: /(죽여|죽이|처치|처리|잡아|잡으|공격|쳐라|쳐|베어|베라|없애|박살|해치워|물어|노려|덮쳐|쓸어|끝내|부숴|쫓아|추격|들이받|태워|쏴|쏘아)/,
+  attack: /(죽여|죽이|처치|처리|잡아|잡으|공격|쳐라|쳐|베어|베라|없애|박살|해치워|물어|노려|덮쳐|쓸어|끝내|부숴|쫓아|추격|들이받|태워|쏴|쏘아|싸워|싸우|싸움)/,
   hold: /(맡아|맡겨|맡을|맡고|지켜|막아|막고|사수|담당|버텨|지키|봉쇄|틀어막|가\s?있어|가라|이동|올라가|내려가|가서)/,
   follow: /(따라|모여|돌아와|돌아|집합|이리\s?와|복귀|후퇴|물러)/,
   wait: /(멈춰|기다려|대기|거기\s?있어|가만히|멈추|정지|서\s?있어)/,
@@ -18,6 +18,7 @@ const WORDS = {
   all: /(모두|다들|전원|전부|너희|흑수들|다\s?같이|모든)/,
   priority: /(우선|먼저|최우선|부터)/,
   transform: /(흑수화|변신|본모습|비장의)/,
+  fetch: /(주워|줍|주어\s?와|가져와|가져\s?와|챙겨|수집|모아\s?와|상자.{0,3}열|열어\s?와|보물|보상|흑수환)/,
 };
 // 방향 낱말
 const DIRS = [
@@ -122,7 +123,8 @@ function parseClause(text) {
   if (c.tag === 'flying' && !atk && !c.type && /(하늘|공중)/.test(text) && !/박쥐|날아|날짐승/.test(text)) { c.tag = null; if (!c.zone && !c.dir) c.dir = 'up'; }
 
   c.transform = WORDS.transform.test(text);
-  if ((WORDS.hold.test(text) || atk) && (WORDS.guardMe.test(text) || text.includes(HERO))) c.act = 'guard';   // "나를 지켜", "(이름) 지켜"
+  if (WORDS.fetch.test(text) && !atk) c.act = 'fetch';                          // "보물 주워 와", "상자 열어 와"
+  else if (/호위/.test(text) || ((WORDS.hold.test(text) || atk) && (WORDS.guardMe.test(text) || text.includes(HERO)))) c.act = 'guard';   // "나를 호위하며 싸워", "호위해"   // "나를 지켜", "(이름) 지켜"
   else if (WORDS.wait.test(text)) c.act = 'wait';
   else if (WORDS.follow.test(text)) c.act = 'follow';
   else if (WORDS.free.test(text)) c.act = 'free';
@@ -278,9 +280,10 @@ function pickBest(cands, targets, n) {
 }
 
 /* ---------- 6. 명령 실행 ---------- */
-const ORDER_LABEL = { follow: '따라가기', guard: '{이름} 호위', wait: '대기', free: '자유 전투' };
+const ORDER_LABEL = { follow: '따라가기', guard: '{이름} 호위', wait: '대기', free: '자유 전투', fetch: '보상 줍기' };
 
 function giveOrder(h, order) {
+  order.cmd = true;                       // 주인공이 직접 내린 명령 표시
   h.order = order;
   h.target = null;
   h.stuckT = 0;
@@ -351,6 +354,28 @@ function executeCommand(text) {
       ok.forEach(h => { h.transT = 600; h.transCd = 3600; smoke(cxOf(h), cyOf(h)); burst(cxOf(h), cyOf(h), HEUKSU[h.id].accent, 16, 2); });
       if (ok.length) { chatLog('안내', `${ok.map(h => HEUKSU[h.id].sign).join('·')} 흑수화! 10초 동안 공격력 ×1.5, 속도 ×1.3`, '#ffb04a'); sfx.boom(); applied = true; }
       if (c.act === 'transform') continue;
+    }
+    if (c.act === 'fetch') {
+      let dir = c.dir;
+      if (dir === 'front') dir = katsu.face > 0 ? 'right' : 'left';
+      if (dir === 'back') dir = katsu.face > 0 ? 'left' : 'right';
+      const f = ['left', 'right', 'up', 'down'].includes(dir) ? { side: dir, pivot: { x: cxOf(katsu), y: cyOf(katsu) } } : null;
+      const list = rewardsLeft(f);
+      if (!list.length) { chatLog('안내', `${f ? DIR_NAME[dir] + '에는 ' : ''}주울 보상이 보이지 않아요.`, '#a89cb8'); continue; }
+      if (auto) {
+        // 빠르고 한가한 흑수 중에서 보상에 가장 가까운 흑수 한 명
+        const fast = { myo: 1.2, ja: 1, sul: 0.8, o: 0.6, in: 0.5 };
+        const best = avail().map(h => {
+          const dmin = Math.min(...list.map(r => Math.hypot(r.x - cxOf(h), r.y - cyOf(h))));
+          return { h, s: -dmin / 100 + (fast[h.id] || 0) - (h.order.type === 'hold' || h.order.type === 'hunt' ? 1 : 0) };
+        }).sort((a, b) => b.s - a.s)[0];
+        who = best ? [best.h] : [];
+        if (who.length) chatLog('AI 판단', `보상 ${list.length}개를 주우러 ${HEUKSU[who[0].id].sign}을(를) 보냈어요.`, '#9ad8ff');
+      }
+      who.forEach(h => { giveOrder(h, { type: 'fetch', filter: f, label: ORDER_LABEL.fetch }); say(h, '챙겨 오지.'); });
+      who.slice(0, 2).forEach(h => chatLog(heuksuName(h.id), pick(['챙겨 오지.', '금방 가져온다.', '주워 올게.']), HEUKSU[h.id].accent));
+      applied = applied || who.length > 0;
+      continue;
     }
     if (['follow', 'wait', 'free', 'guard'].includes(c.act)) {
       if (auto) who = avail();

@@ -21,6 +21,8 @@ function hasBatchim(word) {
   if (c < 0xAC00 || c > 0xD7A3) return false;          // 한글이 아니면 받침 없음으로 처리
   return (c - 0xAC00) % 28 !== 0;
 }
+// 단어 뒤에 받침에 맞는 조사 붙이기. 예: jo('진', '이', '가') → '진이'
+const jo = (word, a, b) => word + (hasBatchim(word) ? a : b);
 const JOSA = { 은: ['은', '는'], 는: ['은', '는'], 이: ['이', '가'], 가: ['이', '가'], 을: ['을', '를'], 를: ['을', '를'], 과: ['과', '와'], 와: ['과', '와'], 아: ['아', '야'], 야: ['아', '야'], 의: ['의', '의'] };
 function fmt(str) {
   if (typeof str !== 'string' || str.indexOf('{이름') < 0) return str;
