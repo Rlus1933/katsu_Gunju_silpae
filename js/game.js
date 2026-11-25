@@ -1610,7 +1610,7 @@ function update() {
 
 /* ---------- 24. 캐릭터 그리기 ---------- */
 /* ----- 주인공 그리기 (흑수와 같은 매끄러운 선과 면) -----
-   정사각형 몸 = 얼굴, 눈은 가운데. 짙은 남색 긴 머리와 꽁지머리.
+   흑수와 같은 검은 정사각형 몸, 가운데에서 빛나는 붉은 눈, 높이 묶은 꽁지머리.
    라운드를 깰 때마다 복장을 하나씩 얻음 (OUTFITS 표 참고) */
 const OUTFITS = [
   { at: 0,  id: 'rags',      name: '해진 천',           desc: '빈민가에서 두르던 낡은 천' },
@@ -1623,12 +1623,13 @@ const OUTFITS = [
   { at: 13, id: 'crown',     name: '군주의 관',         desc: '대관원에서 쓴 진짜 왕관' },
 ];
 const HERO_C = {
-  hair: '#272a3c', hairHi: '#3d4260', skin: '#e8dccd', skinShade: '#d2c2ae', eye: '#2a2232',
-  red: '#a23a3c', redDark: '#6e2628', black: '#1f1c24', gold: '#c9a54a', rag: '#8a7a62', ragDark: '#665846',
+  hair: '#2a2d40', hairHi: '#3e4360', eye: '#c95c58',
+  red: '#9c3a3a', redDark: '#6a2628', robe: '#141118', gold: '#c9a54a', rag: '#6e6252',
 };
 // 지금 가진 복장인지 (level = 깬 라운드 수)
 const heroHas = (id, level) => OUTFITS.find(o => o.id === id).at <= level;
 
+// 주인공: 흑수와 같은 검은 정사각형 몸 + 가운데에서 빛나는 붉은 눈 + 높이 묶은 꽁지머리
 function drawKatsu(x, y, face, rank, o = {}) {
   const level = o.level !== undefined ? o.level : (rank === 4 ? 13 : save.stage);
   const has = id => heroHas(id, level);
@@ -1638,71 +1639,46 @@ function drawKatsu(x, y, face, rank, o = {}) {
   ctx.translate(x + 5.5, y + 11);
   ctx.scale(face || 1, 1);
   const L = -w / 2, R = w / 2, top = -hh;
-  const sy = -3.5;                                   // 아래를 감싸는 천의 윗선
+  const sy = -Math.min(4.6, hh * 0.37);              // 아래를 감싸는 천의 윗선 (흑수의 목도리와 같은 높이)
+  const wrap = has('robe') ? C.robe : C.rag;
 
-  // ----- 뒤쪽: 망토, 꽁지머리, 목도리 끝 -----
-  if (has('cape')) {
-    vPath(C.black, () => { ctx.moveTo(L + 1, top + 3); ctx.quadraticCurveTo(L - 4, top + 6 + wind, L - 6, 0.2); ctx.lineTo(L + 2, 0.2); ctx.closePath(); });
-    vLine(C.redDark, 0.5, [L - 0.5, top + 4, L - 5.4, -0.2]);
-  }
-  // 꽁지머리: 뒤통수에서 길게 늘어져 바람에 흔들림
-  vRibbon(C.hair, L + 2, top + 0.4, L - 3, top - 3.2 + wind * 0.3, L - 5.6, top + 6 - wind, 2.8, 0.9);
-  vRibbon(C.hairHi, L + 1.4, top - 0.2, L - 2.4, top - 2.6 + wind * 0.3, L - 4.6, top + 4.2 - wind, 0.5, 0.2);
-  // 머리끈
-  if (has('ribbon')) {
-    vRound(C.red, L + 0.6, top - 1, 1.8, 1.8, 0.6);
-    vRibbon(C.red, L + 1, top + 0.4, L - 0.6, top + 2.4 - wind, L - 1.4, top + 4.4 + wind, 0.8, 0.4);
-  } else vRound('#5a4a3a', L + 0.8, top - 0.8, 1.4, 1.4, 0.5);
-  if (has('scarf')) vRibbon(C.red, L + 1, sy + 1, L - 3.4, sy + 0.4 + wind, L - 6.5, sy + 1.8 - wind, 2, 0.8);
+  // ----- 뒤쪽: 망토, 꽁지머리, 천의 끝자락 -----
+  if (has('cape')) vRibbon(C.redDark, L + 1, top + 2.5, L - 3, top + 5 + wind, L - 5.5, -0.6, 3, 2.2);
+  vRibbon(C.hair, L + 2.2, top + 0.2, L - 2.6, top - 3 + wind * 0.3, L - 5.2, top + 5.6 - wind, 2.4, 0.7);   // 꽁지머리
+  vRibbon(C.hairHi, L + 1.8, top - 0.3, L - 2, top - 2.4 + wind * 0.3, L - 4.2, top + 3.6 - wind, 0.4, 0.15);
+  vRibbon(has('scarf') ? C.red : wrap, L + 1, sy + 1.2, L - 2.5, sy + 0.4 + wind, L - 5, sy + 1.6 - wind, Math.max(1.6, -sy * 0.55), 0.7);   // 천 끝자락
 
-  // ----- 얼굴 (정사각형) -----
-  vRound(C.skin, L, top, w, hh, 1.8);
-  vRound(C.skinShade, L, top, 1.4, hh, 1.2);
-  // 머리카락: 윗부분과 앞머리, 옆머리
-  vPath(C.hair, () => {
-    ctx.moveTo(L, top + 4.6); ctx.lineTo(L, top + 1.6); ctx.quadraticCurveTo(L, top, L + 1.8, top);
-    ctx.lineTo(R - 1.8, top); ctx.quadraticCurveTo(R, top, R, top + 1.6); ctx.lineTo(R, top + 2.8);
-    ctx.quadraticCurveTo(R - 1, top + 2.2, R - 1.8, top + 3.2); ctx.quadraticCurveTo(R - 2.6, top + 2.2, R - 3.8, top + 2.4);   // 앞머리 갈래
-    ctx.quadraticCurveTo(R - 4.8, top + 3.4, R - 5.8, top + 2.4); ctx.quadraticCurveTo(L + 2.6, top + 2.2, L + 1.6, top + 2.8);
-    ctx.lineTo(L + 1.4, top + 5.2); ctx.closePath();
-  });
-  vLine(C.hairHi, 0.35, [L + 1.6, top + 0.8, R - 2, top + 0.8]);
-  vPath(C.hair, () => { ctx.moveTo(R, top + 2); ctx.quadraticCurveTo(R + 0.5, top + 4.4, R - 0.1, top + 6); ctx.quadraticCurveTo(R - 0.8, top + 4.4, R - 0.9, top + 2.8); ctx.closePath(); });   // 얼굴 옆으로 내려온 머리
-
-  // ----- 눈 (가운데) -----
-  const blink = (tick % 210) < 6;
-  const eyeY = -hh / 2 - 0.4, gap = 1.9;
-  for (const s2 of [-1, 1]) vPath(C.eye, () => ctx.ellipse(s2 * gap, eyeY, 0.6, blink ? 0.2 : 0.85, 0, 0, Math.PI * 2));
-  // 붉은 천 띠: 뒤쪽 눈을 비스듬히 가림
-  if (has('blindfold')) {
-    vPath(C.red, () => { ctx.moveTo(L, eyeY - 1.9); ctx.lineTo(0.5, eyeY - 0.7); ctx.lineTo(0.2, eyeY + 0.9); ctx.lineTo(L, eyeY + 0.2); ctx.closePath(); });
-    vLine(C.redDark, 0.25, [L, eyeY - 0.8, 0.35, eyeY + 0.1]);
-    vRibbon(C.red, L + 0.2, eyeY - 1.2, L - 2, eyeY - 0.6 + wind, L - 3.6, eyeY + 1.6 - wind, 0.9, 0.4);   // 뒤로 늘어진 끝
-  }
-  // 금 머리 장식
-  if (has('pin')) {
-    vLine(C.gold, 0.5, [L + 1.6, top - 0.4, L + 4.6, top - 2.2]);
-    vCircle(C.gold, L + 4.8, top - 2.3, 0.6);
-    vLine(C.gold, 0.25, [L + 2.2, top - 0.6, L + 2.2, top + 1.4]); vCircle('#d8c48a', L + 2.2, top + 1.7, 0.4);
-  }
+  // ----- 몸 (흑수와 같은 검은 정사각형) -----
+  vRound(HK.body, L, top, w, hh, 1.6);
+  vRound(HK.shade, L, top, 1.6, hh, 1.2);
+  vLine(HK.rim, 0.35, [L + 2, top + 0.5, R - 1, top + 0.5]);
+  // 머리를 묶은 끈 (처음엔 낡은 끈, 이후 붉은 끈)
+  vRound(has('ribbon') ? C.red : '#4a4038', L + 1, top - 0.9, 1.8, 1.6, 0.6);
+  if (has('pin')) { vLine(C.gold, 0.45, [L + 1.4, top - 0.3, L + 4.4, top - 2.2]); vCircle(C.gold, L + 4.6, top - 2.3, 0.5); }   // 금 비녀
   if (has('crown')) {
-    vPath(C.gold, () => { ctx.moveTo(-2.6, top + 0.2); ctx.lineTo(-2.6, top - 2.2); ctx.lineTo(-1.3, top - 1); ctx.lineTo(0, top - 2.8); ctx.lineTo(1.3, top - 1); ctx.lineTo(2.6, top - 2.2); ctx.lineTo(2.6, top + 0.2); ctx.closePath(); });
-    vCircle(C.red, 0, top - 0.6, 0.45);
+    vPath(C.gold, () => { ctx.moveTo(-2.4, top + 0.2); ctx.lineTo(-2.4, top - 2); ctx.lineTo(-1.2, top - 0.9); ctx.lineTo(0, top - 2.6); ctx.lineTo(1.2, top - 0.9); ctx.lineTo(2.4, top - 2); ctx.lineTo(2.4, top + 0.2); ctx.closePath(); });
   }
 
-  // ----- 아래를 감싸는 천 (흑수의 목도리처럼) -----
-  if (has('robe')) {
-    vRound(C.black, L - 0.4, sy, w + 0.8, -sy + 0.2, 1.6);
-    vLine(C.red, 0.45, [L + 0.2, sy + 0.5, R - 0.2, sy + 0.5]);              // 붉은 단
-    vLine(C.redDark, 0.4, [R - 3, sy + 0.8, R - 3.4, -0.4]);                 // 여밈
-  } else {
-    vRound(C.rag, L - 0.4, sy, w + 0.8, -sy + 0.2, 1.4);
-    vRound(C.ragDark, L + 2, sy + 1.2, 2.2, 1.6, 0.4);                       // 덧댄 천 조각
-    for (let i = L + 0.6; i < R; i += 2.1) vPath(C.ragDark, () => { ctx.moveTo(i, 0.2); ctx.lineTo(i + 0.8, -0.8); ctx.lineTo(i + 1.6, 0.2); ctx.closePath(); });   // 해진 끝단
-  }
-  if (has('scarf')) { vRound(C.red, L - 0.6, sy - 0.4, w + 1.2, 1.9, 0.9); vLine('rgba(255,255,255,0.12)', 0.3, [L + 0.4, sy, R - 0.4, sy]); }
+  // ----- 아래를 감싸는 천 -----
+  vRound(wrap, L - 0.5, sy, w + 1, -sy + 0.2, 1.8);
+  vLine('rgba(255,255,255,0.1)', 0.35, [L + 0.6, sy + 0.6, R - 0.6, sy + 0.6]);
+  vLine('rgba(0,0,0,0.25)', 0.45, [L + 0.4, sy + 2.3, R - 0.4, sy + 2.1]);
+  if (has('robe')) vLine(C.red, 0.35, [L + 0.2, -0.5, R - 0.2, -0.5]);                       // 겉옷 아랫단의 붉은 선
+  if (has('scarf')) vRound(C.red, L - 0.6, sy - 0.3, w + 1.2, 1.7, 0.8);                     // 붉은 목도리
 
-  if (o.flash) { ctx.globalAlpha = 0.6; vRound('#ffffff', L, top, w, hh, 1.8); ctx.globalAlpha = 1; }
+  // ----- 눈: 가운데에서 빛남. 붉은 천 띠를 얻으면 한쪽이 가려져 외눈 -----
+  const blink = (tick % 210) < 6;
+  const eyeY = -hh / 2 - 0.6, gap = Math.max(1.5, w * 0.17), eh = blink ? 0.25 : 0.9;
+  ctx.save(); ctx.shadowColor = C.eye; ctx.shadowBlur = 4;
+  if (has('blindfold')) vPath(C.eye, () => ctx.ellipse(gap * 0.6, eyeY, 0.6, eh, 0, 0, Math.PI * 2));
+  else for (const s2 of [-1, 1]) vPath(C.eye, () => ctx.ellipse(s2 * gap, eyeY, 0.6, eh, 0, 0, Math.PI * 2));
+  ctx.restore();
+  if (has('blindfold')) {
+    vPath(C.red, () => { ctx.moveTo(L, eyeY - 1.6); ctx.lineTo(-0.2, eyeY - 0.9); ctx.lineTo(-0.4, eyeY + 0.8); ctx.lineTo(L, eyeY + 0.4); ctx.closePath(); });
+    vRibbon(C.red, L + 0.2, eyeY - 0.6, L - 1.8, eyeY - 0.2 + wind, L - 3.2, eyeY + 1.8 - wind, 0.8, 0.35);
+  }
+
+  if (o.flash) { ctx.globalAlpha = 0.6; vRound('#ffffff', L, top, w, hh, 1.6); ctx.globalAlpha = 1; }
   ctx.restore();
 }
 
