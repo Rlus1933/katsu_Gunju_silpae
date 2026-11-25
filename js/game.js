@@ -1645,13 +1645,13 @@ function drawKatsu(x, y, face, rank, o = {}) {
   // ----- 뒤쪽: 망토, 꽁지머리, 천의 끝자락 -----
   if (has('cape')) vRibbon(C.redDark, L + 1, top + 2.5, L - 3, top + 5 + wind, L - 5.5, -0.6, 3, 2.2);
   // 꽁지머리: 뒤통수에서 묶어 뒤쪽으로 풍성하게 흘러내림 (세 가닥을 겹쳐 숱이 많아 보이게)
-  // 두껍고 부드러운 꽁지머리: 끝이 둥근 큰 덩어리 두 겹
-  const tipX = L - 7.2, tipY = top + 5.2 - wind;
-  vRibbon('#1f2131', L + 1, top + 2.8, L - 3.4, top + 3.8 + wind * 0.3, tipX + 0.6, tipY + 1.6, 4, 3);          // 아래 겹 (그늘)
-  vCircle('#1f2131', tipX + 0.6, tipY + 1.6, 1.5);
-  vRibbon(C.hair, L + 1, top + 1.6, L - 3.6, top + 1 + wind * 0.3, tipX, tipY, 5.4, 3.6);                        // 큰 머리 덩어리
-  vCircle(C.hair, tipX, tipY, 1.8);                                                                            // 둥근 끝
-  vCurve(C.hairHi, 0.45, L + 0.4, top + 0.2, L - 3.4, top - 0.2 + wind * 0.3, tipX - 0.6, tipY - 1.4);          // 윤기
+  // 두껍고 부드러운 꽁지머리: 뒤통수에서 등을 따라 아래로 길게 늘어짐 (끝이 둥근 덩어리 두 겹)
+  const tipX = L - 2.2 + wind * 0.4, tipY = -1.4;
+  vRibbon('#1f2131', L + 0.4, top + 3.2, L - 2.6, top + 6, tipX + 0.8, tipY + 0.4, 4, 3);                       // 아래 겹 (그늘)
+  vCircle('#1f2131', tipX + 0.8, tipY + 0.4, 1.5);
+  vRibbon(C.hair, L + 0.6, top + 1.8, L - 3.4, top + 4.4, tipX, tipY - 0.4, 5.2, 3.6);                           // 큰 머리 덩어리
+  vCircle(C.hair, tipX, tipY - 0.4, 1.8);                                                                      // 둥근 끝
+  vCurve(C.hairHi, 0.45, L - 0.4, top + 1.2, L - 3.6, top + 3.8, tipX - 1.2, tipY - 2);                         // 윤기
   // 천 끝자락 (목도리를 얻으면 두꺼운 붉은 끝자락 두 갈래 + 술 장식)
   const tw = Math.max(1.6, -sy * 0.55);
   if (has('scarf')) {
