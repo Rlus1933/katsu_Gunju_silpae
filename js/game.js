@@ -216,7 +216,7 @@ function defaultSave() {
   return {
     name: '', stage: 0, inHub: false, rank: 0, gag: 12, hwan: 4,
     team: ['jin'], lv: { jin: { hp: 0, atk: 0, spd: 0 } }, equip: {}, items: [], gifts: {}, keepsakes: [],
-    jin: { aff: 10, revealed: false }, kills: 0, time: 0, wins: 0,
+    jin: { aff: 10 }, kills: 0, time: 0, wins: 0,
   };
 }
 let save = defaultSave();
@@ -1129,12 +1129,6 @@ function updateParticles() {
 function addAffinity(n, why) {
   const j = save.jin;
   j.aff = clamp(j.aff + n, 0, 100);
-  if (!j.revealed && j.aff >= REVEAL_AFFINITY) {
-    j.revealed = true;
-    chatLog('흑수 - 진', '...{이름}. 내 이름, 검지 서다. 너한테는 알려 줘도 되겠지.', HEUKSU.jin.accent);
-    chatLog('안내', '흑수 - 진의 본명 "검지 서"가 밝혀졌어요! 이제 "서"라고 불러도 알아들어요.', '#ffe066');
-    if (world) banner('흑수 - 진의 본명: 검지 서');
-  }
   void why;
 }
 
@@ -1411,7 +1405,7 @@ function openEquipMenu(item) {
 function openJinMenu() {
   const jin = world.heuksu.find(h => h.id === 'jin');
   openMenu({
-    title: heuksuName('jin'), sub: `호감도 ${save.jin.aff} / 100${save.jin.revealed ? '' : ` · ${REVEAL_AFFINITY}이 되면 무언가 알려 줄지도`}`,
+    title: heuksuName('jin'), sub: `호감도 ${save.jin.aff} / 100`,
     items: [
       { label: '쓰다듬기', sub: '머리를 쓰다듬어 줘요', act: () => petJin(jin) },
       { label: '선물 주기', sub: '상점에서 산 선물을 줘요', act: () => openGiftMenu(jin) },

@@ -64,8 +64,7 @@ const HEUKSU = {
           skill: '점멸 일격: 눈 깜짝할 새 적 옆에 나타나 베고 빠져요 (잔상 분신)', trait: '높이 뛰고 벽을 빠르게 타서 복잡한 지형에서 강해요' },
   jin:  { sign: '진', animal: '용', names: ['진', '용'], accent: '#7fb4d2', w: 11, h: 11, hp: 22, speed: 1.6, dmg: 3, range: 8, cd: 36, armor: 0.9,
           good: ['swarm', 'armored'], role: '균형 · 화염', weapon: '여의주와 발톱',
-          skill: '용의 숨결: 앞의 적을 불길로 한꺼번에 태워요', trait: '여의주의 가호: 가끔 {이름}에게 보호막을 씌워 공격 한 번을 막아 줘요',
-          realName: '검지 서', realNames: ['검지 서', '검지서', '서'] },
+          skill: '용의 숨결: 앞의 적을 불길로 한꺼번에 태워요', trait: '여의주의 가호: 가끔 {이름}에게 보호막을 씌워 공격 한 번을 막아 줘요' },
   sa:   { sign: '사', animal: '뱀', names: ['사', '뱀'], accent: '#8c6aa6', w: 9, h: 9, hp: 11, speed: 1.6, dmg: 2, range: 34, cd: 34, armor: 1.35,
           good: ['armored', 'elite'], role: '암살 · 독', weapon: '뱀 창날 사모',
           skill: '뱀 팔 채찍: 늘어나는 팔로 멀리 있는 적 셋까지 휘감아 독을 넣어요 (독은 갑옷 무시)', trait: '몸이 가늘어 적이 잘 노리지 않지만, 맞으면 아파요' },
@@ -92,7 +91,6 @@ const HEUKSU = {
 const ZODIAC = ['ja', 'chuk', 'in', 'myo', 'jin', 'sa', 'o', 'mi', 'sin', 'yu', 'sul', 'hae'];
 // 합류 순서: 처음엔 진, 이후 라운드를 깰 때마다 한 명씩 (각 라운드 전술에 필요한 흑수가 미리 오도록)
 const RECRUIT_ORDER = ['jin', 'sul', 'chuk', 'myo', 'ja', 'o', 'yu', 'mi', 'sa', 'hae', 'in', 'sin'];
-const REVEAL_AFFINITY = 30;   // 진의 본명이 밝혀지는 호감도
 // 추운 곳 (미가 느려짐)
 const COLD_THEMES = ['forest', 'moat', 'rampart'];
 

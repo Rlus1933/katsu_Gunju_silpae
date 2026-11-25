@@ -58,9 +58,8 @@ const NAME_BLACKLIST = {
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /* ---------- 2. 이름 표시 ---------- */
-// 진은 호감도가 오르면 본명 "검지 서"가 밝혀짐
+// 흑수 이름 표시 (예: 흑수 - 진)
 function heuksuName(id) {
-  if (id === 'jin' && save.jin.revealed) return '검지 서';
   return `흑수 - ${HEUKSU[id].sign}`;
 }
 
@@ -72,8 +71,7 @@ function findNames(text) {
   const post = '(?=$|[\\s,.!?~:)]|은|는|이|가|아|야|와|과|랑|하고|도|만|에게|한테|님|씨|여|의|을|를|부터)';
   for (const id of save.team) {
     const d = HEUKSU[id];
-    let names = d.names.slice();
-    if (id === 'jin' && save.jin.revealed) names = d.realNames.concat(names);
+    const names = d.names.slice();
     for (const nm of names) {
       const m = new RegExp(pre + escapeRe(nm) + post).exec(text);
       if (!m) continue;
