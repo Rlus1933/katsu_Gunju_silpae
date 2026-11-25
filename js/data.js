@@ -47,7 +47,7 @@ const HEUKSU = {
           good: ['swarm', 'armored'], role: '균형 · 화염', weapon: '여의주와 발톱',
           skill: '용의 숨결: 앞의 적을 불길로 한꺼번에 태워요', trait: '여의주의 가호: 가끔 카츠에게 보호막을 씌워 공격 한 번을 막아 줘요',
           realName: '검지 서', realNames: ['검지 서', '검지서', '서'] },
-  sa:   { sign: '사', animal: '뱀', names: ['사', '뱀'], accent: '#8c6aa6', w: 8, h: 11, hp: 11, speed: 1.6, dmg: 2, range: 34, cd: 34, armor: 1.35,
+  sa:   { sign: '사', animal: '뱀', names: ['사', '뱀'], accent: '#8c6aa6', w: 9, h: 9, hp: 11, speed: 1.6, dmg: 2, range: 34, cd: 34, armor: 1.35,
           good: ['armored', 'elite'], role: '암살 · 독', weapon: '뱀 창날 사모',
           skill: '뱀 팔 채찍: 늘어나는 팔로 멀리 있는 적 셋까지 휘감아 독을 넣어요 (독은 갑옷 무시)', trait: '몸이 가늘어 적이 잘 노리지 않지만, 맞으면 아파요' },
   o:    { sign: '오', animal: '말', names: ['오', '말', '준마'], accent: '#8a8a94', w: 12, h: 12, hp: 24, speed: 1.9, dmg: 3, range: 9, cd: 40, armor: 0.6,
@@ -65,7 +65,7 @@ const HEUKSU = {
   sul:  { sign: '술', animal: '개', names: ['술', '개'], accent: '#6f8aa6', w: 10, h: 10, hp: 20, speed: 1.9, dmg: 2, range: 7, cd: 26, armor: 0.85,
           good: ['fast', 'elite'], role: '호위 · 추적', weapon: '쇠사슬 낫',
           skill: '대신 맞기: 카츠 곁에 있으면 카츠를 노린 공격을 대신 맞아요', trait: '충견: 기본으로 카츠 곁을 지키고, 도망치는 적의 냄새를 잘 쫓아요' },
-  hae:  { sign: '해', animal: '돼지', names: ['해', '돼지'], accent: '#bf8a92', w: 13, h: 12, hp: 32, speed: 1.15, dmg: 3, range: 9, cd: 46, armor: 0.75,
+  hae:  { sign: '해', animal: '돼지', names: ['해', '돼지'], accent: '#bf8a92', w: 12, h: 12, hp: 32, speed: 1.15, dmg: 3, range: 9, cd: 46, armor: 0.75,
           good: ['swarm'], role: '광역 · 버팀', weapon: '쇠갈퀴',
           skill: '땅 내려찍기: 주변의 적을 한꺼번에 내려찍어요', trait: '두둑한 살집: 싸우는 동안 체력이 조금씩 회복돼요' },
 };
