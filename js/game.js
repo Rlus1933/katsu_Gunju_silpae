@@ -1678,9 +1678,9 @@ function drawHeuksu(h, ox, oy) {
     case 'hae':  ctx.beginPath(); ctx.arc(L - 1.4, -4, 1.1, 0, Math.PI * 1.6); ctx.strokeStyle = A; ctx.lineWidth = 0.5; ctx.stroke(); break;
   }
   // 목도리 끝자락 (등 뒤로 날림)
-  const sy = -3.4;                             // 목도리 높이: 몸 맨 아래 (발 바로 위)
+  const sy = -Math.min(4.6, hh * 0.37);        // 목도리 윗선: 몸 아래쪽을 두껍게 감쌈 (다리 없음, 작은 흑수는 조금 얇게)
   const tailLen = id === 'sa' ? 9 : 5;
-  vPath(st.scarf, () => { ctx.moveTo(L + 1, sy); ctx.quadraticCurveTo(L - tailLen / 2, sy + 1 + wind, L - tailLen, sy + 2.5 - wind); ctx.lineTo(L - tailLen + 1.2, sy + 3.6 - wind); ctx.quadraticCurveTo(L - tailLen / 2, sy + 2.8 + wind, L + 1, sy + 2.2); ctx.closePath(); });
+  vPath(st.scarf, () => { ctx.moveTo(L + 1, sy + 0.4); ctx.quadraticCurveTo(L - tailLen / 2, sy + 1 + wind, L - tailLen, sy + 2.2 - wind); ctx.lineTo(L - tailLen + 1.4, sy + 4 - wind); ctx.quadraticCurveTo(L - tailLen / 2, sy + 3.4 + wind, L + 1, sy + 3.2); ctx.closePath(); });
   if (id === 'sa') vPath(st.scarf, () => { ctx.moveTo(L + 1, sy + 1); ctx.quadraticCurveTo(L - 4, sy + 4 - wind, L - 7, sy + 6 + wind); ctx.lineTo(L - 6, sy + 7 + wind); ctx.quadraticCurveTo(L - 3, sy + 5, L + 1, sy + 2.4); ctx.closePath(); });
   // 묘의 대직검 (등에 비스듬히)
   if (id === 'myo') {
@@ -1705,20 +1705,16 @@ function drawHeuksu(h, ox, oy) {
     vLine(HK.bandLine, 0.25, [L, top + 3.1, L + 4.2, top - 0.1]);
     ctx.restore();
   }
-  // 발
-  const foot = id === 'yu' ? '#8a7448' : id === 'o' ? '#3a3a40' : HK.shade;
-  for (const fx of [L + 2.2, R - 2.2]) {
-    if (id === 'yu') { vLine(foot, 0.45, [fx, 0, fx - 1.2, 0.6]); vLine(foot, 0.45, [fx, 0, fx + 1.3, 0.6]); vLine(foot, 0.45, [fx, 0, fx, 0.8]); }
-    else vRound(foot, fx - 1.3, -0.8, 2.6, 1.3, 0.5);
-  }
   // 몸 앞쪽 특징
-  if (id === 'mi') for (let i = 0; i <= w; i += 1.6) vCircle(st.scarf, L + i, sy + 1.1 + (i % 3.2 < 1.6 ? 0 : 0.4), 1.15);   // 양털 목도리 (몸 맨 아래)
+  if (id === 'mi') { vRound(st.scarf, L - 0.5, sy + 0.4, w + 1, 4.2, 1.6); for (let i = 0; i <= w; i += 1.6) { vCircle(st.scarf, L + i, sy + 0.8 + (i % 3.2 < 1.6 ? 0 : 0.4), 1.2); vCircle('#c8c0a6', L + i + 0.8, sy + 2.9, 0.9); } }   // 두툼한 양털 목도리
 
   // ===== 3. 목도리 (목에 감김) =====
   if (id !== 'mi') {
-    vRound(st.scarf, L - 0.3, sy - 0.2, w + 0.6, 2.4, 1);
-    vLine('rgba(255,255,255,0.12)', 0.3, [L + 0.5, sy + 0.4, R - 0.5, sy + 0.4]);
-    if (id === 'sul') vCircle(HK.steel, R - 2, sy + 2.3, 0.7);               // 목줄 고리
+    vRound(st.scarf, L - 0.5, sy, w + 1, -sy + 0.2, 1.8);                                    // 두꺼운 목도리가 몸 아래를 전부 감쌈
+    vLine('rgba(255,255,255,0.14)', 0.35, [L + 0.6, sy + 0.6, R - 0.6, sy + 0.6]);          // 윗단의 빛
+    vLine('rgba(0,0,0,0.22)', 0.45, [L + 0.4, sy + 2.3, R - 0.4, sy + 2.1]);               // 감긴 주름
+    vRound('rgba(0,0,0,0.18)', R - 3.2, sy + 0.8, 1.8, -sy - 1, 0.6);                      // 매듭 그늘
+    if (id === 'sul') vCircle(HK.steel, R - 2.2, sy + 1.4, 0.75);            // 목줄 고리
   }
 
   // ===== 4. 삿갓 =====
