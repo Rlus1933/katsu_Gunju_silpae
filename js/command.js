@@ -123,6 +123,12 @@ function findStageZone(text) {
 }
 
 // 한 덩어리(절)를 해석해서 무엇을 원하는지 정리
+// 문장에 흑수 능력 낱말이 있으면 그 흑수 (이름을 말했으면 그 흑수의 능력만 확인)
+function findUtil(text, who) {
+  const ids = who.length ? who : save.team;
+  for (const id of ids) { const U = UTILS[id]; if (U && U.words && U.words.test(text)) return id; }
+  return null;
+}
 function parseClause(text) {
   const c = { raw: text, who: findNames(text), all: WORDS.all.test(text), act: null, dir: null, zone: null, tag: null, type: null, pick: null, prio: WORDS.priority.test(text) };
   c.zone = findStageZone(text);
@@ -141,6 +147,8 @@ function parseClause(text) {
 
   c.transform = WORDS.transform.test(text);
   if (world && world.ob && !world.ob.solved && world.ob.words.test(text)) c.act = 'task';   // 관문 ("축, 바위 부숴" 등)
+  else if (world && world.ride && /(내려\s?줘|내릴|내려\s?줄래|그만\s?태워|하차)/.test(text)) c.act = 'dismount';   // "오, 내려 줘"
+  else if (world && (c.util = findUtil(text, c.who))) c.act = 'util';               // 흑수 능력 ("오, 태워 줘", "축, 나를 던져 올려" ...)
   else if (WORDS.carry.test(text)) c.act = 'carry';                                    // "묘, 나를 벽 너머로 데려다 줘"
   else if (WORDS.fetch.test(text) && !atk) c.act = 'fetch';                          // "보물 주워 와", "상자 열어 와"
   else if (/호위/.test(text) || ((WORDS.hold.test(text) || atk) && (WORDS.guardMe.test(text) || text.includes(HERO)))) c.act = 'guard';   // "나를 호위하며 싸워", "호위해"   // "나를 지켜", "(이름) 지켜"
@@ -393,6 +401,21 @@ function executeCommand(text) {
       ok.forEach(h => { h.transT = hasRelic('bell2') ? 900 : 600; h.transCd = 3600; smoke(cxOf(h), cyOf(h)); burst(cxOf(h), cyOf(h), HEUKSU[h.id].accent, 16, 2); });
       if (ok.length) { chatLog('안내', `${ok.map(h => HEUKSU[h.id].sign).join('·')} 흑수화! 10초 동안 공격력 ×1.5, 속도 ×1.3`, '#ffb04a'); sfx.transform(); applied = true; }
       if (c.act === 'transform') continue;
+    }
+    if (c.act === 'dismount') { if (world.ride) dismount(); continue; }        // 내리기는 재갈이 들지 않음
+    if (c.act === 'util') {
+      const id = c.util, h = world.heuksu.find(x => x.id === id), U = UTILS[id];
+      if (!h) { chatLog('안내', `${jo(heuksuName(id), '이', '가')} 아직 동료가 아니에요.`, '#a89cb8'); continue; }
+      if (h.down > 0) { chatLog('안내', `${jo(heuksuName(id), '이', '가')} 쓰러져 있어 지금은 「${U.name}」을(를) 쓸 수 없어요.`, '#a89cb8'); continue; }
+      if (id === 'o') {
+        if (world.ride) { chatLog(heuksuName('o'), '이미 타고 있잖아. 내리려면 "오, 내려 줘".', HEUKSU.o.accent); continue; }
+        startRide(h); applied = true; continue;
+      }
+      if (h.utilCd > 0) { chatLog('안내', `「${U.name}」은(는) ${Math.ceil(h.utilCd / 60)}초 뒤에 다시 쓸 수 있어요.`, '#a89cb8'); continue; }
+      const err = useUtil(h);
+      if (err) { chatLog('안내', err, '#a89cb8'); continue; }
+      applied = true;
+      continue;
     }
     if (c.act === 'task') {
       // 관문: 정해진 흑수만 해결할 수 있음
