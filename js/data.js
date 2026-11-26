@@ -327,7 +327,7 @@ const STAGES = [
       M.fill(0, 16, 12, 18); M.fill(178, 16, 12, 18); // 양쪽 절벽
       M.plat(12, 16, 166);                            // 다리 (아래로 내려갈 수 있음)
       M.fill(60, 17, 3, 14); M.fill(120, 17, 3, 14);  // 다리 기둥
-      M.plat(56, 27, 4); M.plat(56, 22, 4); M.plat(123, 27, 4); M.plat(123, 22, 4);  // 골짜기에서 올라오는 발판
+      for (const y of [28, 25, 22, 19]) { M.plat(56, y, 4); M.plat(63, y, 4); M.plat(116, y, 4); M.plat(123, y, 4); }   // 골짜기 어디에 떨어져도 다리로 올라오는 계단 (3칸 간격)
       M.fill(40, 14, 1, 2); M.fill(84, 14, 1, 2); M.fill(104, 14, 1, 2); M.fill(144, 14, 1, 2);  // 엄폐용 상자
       M.fill(68, 8, 6, 8); M.plat(64, 12, 4);         // 1번 망루
       M.fill(130, 8, 6, 8); M.plat(126, 12, 4);       // 2번 망루
@@ -380,7 +380,7 @@ const STAGES = [
           { y: 76, p: [38, 64], list: ['bat', 'bat', 'thief'] },
           { y: 92, p: [24, 75], list: ['spear', 'thief', 'thief'] },
         ],
-        chests: [[3, 19], [56, 63]],
+        chests: [[16, 20], [56, 64]],
       };
     },
   },
@@ -457,6 +457,7 @@ const STAGES = [
       M.fill(64, 26, 12, 4); M.plat(66, 23, 8);       // 분수대
       M.plat(10, 24, 14); M.plat(116, 24, 14); M.plat(30, 19, 12); M.plat(98, 19, 12);   // 건물 발코니
       M.plat(44, 26, 6); M.plat(90, 26, 6);
+      M.plat(6, 27, 4); M.plat(112, 27, 4); M.plat(40, 22, 4); M.plat(94, 23, 4);   // 발코니로 오르는 디딤 발판
       return {
         start: [69, 22], exit: [136, 29],
         spawns: { L: [3, 29], R: [124, 29], SL: [20, 4], SR: [120, 4], TL: [16, 23], TR: [122, 23] },   // 오른쪽 적은 잔해 앞에서
@@ -483,7 +484,14 @@ const STAGES = [
       // 지붕들: [시작 x, 폭, 지붕 높이(행)]
       const roofs = [[1, 16, 24], [20, 12, 22], [35, 14, 20], [53, 10, 23], [66, 16, 21], [86, 12, 19], [101, 14, 22], [119, 10, 20], [132, 16, 23], [152, 12, 21], [168, 14, 19], [186, 10, 22], [199, 20, 20]];
       roofs.forEach(([x, w, top]) => { M.fill(x, top, w, 40 - top); M.fill(x - 1, top, 1, 1); M.fill(x + w, top, 1, 1); });
-      M.plat(17, 34, 3); M.plat(17, 29, 3); M.plat(49, 34, 4); M.plat(49, 28, 4); M.plat(97, 33, 4); M.plat(97, 27, 4); M.plat(147, 34, 5); M.plat(147, 28, 5); M.plat(182, 33, 4); M.plat(182, 27, 4);  // 골목에서 지붕으로 오르는 발판
+      // 지붕 사이 골목마다 3칸 간격 사다리 발판 (골목에 떨어져도 지붕으로 돌아갈 수 있게)
+      for (let i = 0; i + 1 < roofs.length; i++) {
+        const [ax, aw, at] = roofs[i], [bx, , bt] = roofs[i + 1];
+        const g0 = ax + aw + 1, g1 = bx - 2;               // 처마를 뺀 골목 칸
+        if (g1 < g0) continue;
+        const lowTop = Math.min(at, bt);
+        for (let y = 37; y > lowTop; y -= 3) M.plat(g0, y, g1 - g0 + 1);
+      }
       return {
         start: [4, 23], exit: [214, 19],
         groups: [
@@ -494,7 +502,7 @@ const STAGES = [
           { at: [140, 39], list: ['shield', 'thief', 'thief'] },
           { at: [172, 18], list: ['spear', 'archer'] },
         ],
-        chests: [[100, 39], [160, 39]],
+        chests: [[99, 39], [149, 39]],
       };
     },
   },
@@ -510,6 +518,7 @@ const STAGES = [
       M.fill(1, 20, 148, 2); M.clear(2, 20, 5, 2); M.plat(6, 28, 4); M.plat(2, 25, 4);         // 가운데 길 → 위 길 (왼쪽 끝)
       for (let x = 20; x < 140; x += 24) { M.fill(x, 40, 1, 2); M.fill(x + 12, 30, 1, 2); M.fill(x + 6, 18, 1, 2); }   // 생울타리
       M.plat(40, 37, 8); M.plat(90, 37, 8); M.plat(60, 26, 10); M.plat(110, 26, 8); M.plat(30, 15, 10); M.plat(90, 14, 10);
+      M.plat(2, 22, 4); M.plat(106, 29, 4); M.plat(56, 29, 4); M.plat(26, 18, 3); M.plat(86, 17, 4);   // 위 길 입구와 높은 발판으로 오르는 디딤 발판
       return {
         start: [5, 41], exit: [75, 19],
         zones: [
@@ -580,3 +589,19 @@ const OBSTACLES = {
   12: { who: 'jin',  kind: 'barrier',   name: '가짜 군주의 결계',   act: '결계 깨기',     blocks: [[24, 1, 2, 29]],   spot: [21, 29], sign: [18, 29],
         words: /(결계|봉인|여의주)/, cmd: '진, 결계 깨', why: '가짜 군주의 결계는 진의 여의주로만 깰 수 있어요.', done: '진의 여의주가 빛나며 결계가 깨졌다!' },
 };
+
+/* ---------- 유물: 보물 상자에서 얻는 고유 능력 (하나씩만 얻음) ---------- */
+const RELICS = [
+  { id: 'scale',     name: '용비늘 부적',   desc: '흑수가 받는 피해 -15%',                         color: '#7fb4d2' },
+  { id: 'cord2',     name: '붉은 실팔찌',   desc: '흑수의 공격 간격 -12%',                         color: '#c8504a' },
+  { id: 'drum',      name: '오래된 전고',   desc: '싸우라는 명령을 받은 흑수 공격력 +15%',         color: '#b08a5a' },
+  { id: 'pouchH',    name: '흑수환 주머니', desc: '적이 흑수환을 더 자주 떨어뜨림',                color: '#8a5ab0' },
+  { id: 'silvergag', name: '은 재갈',       desc: '명령을 4번 내릴 때마다 재갈 1개를 돌려받음',    color: '#c8ccd4' },
+  { id: 'feather',   name: '군주의 깃털',   desc: '쓰러진 흑수가 두 배 빨리 일어남',               color: '#e8d08a' },
+  { id: 'incense',   name: '푸른 향낭',     desc: '흑수가 적을 처치하면 10% 확률로 주인공 체력 1 회복', color: '#6aa8a0' },
+  { id: 'mapfrag',   name: '지도 조각',     desc: '보물 상자에서 흑수환 +3, 미니맵에 상자가 크게 보임', color: '#d8c9a8' },
+  { id: 'jade',      name: '옥 노리개',     desc: '주인공 최대 체력 +3',                           color: '#7ac89a' },
+  { id: 'bell2',     name: '청동 방울',     desc: '흑수화가 5초 더 오래 감',                       color: '#c9a54a' },
+];
+// 흑수 레벨: 처치 경험치가 이 값에 닿을 때마다 1씩 오름 (최대 8)
+const XP_LEVELS = [4, 10, 18, 28, 40, 55, 72, 92];

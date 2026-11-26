@@ -390,7 +390,7 @@ function executeCommand(text) {
       if (auto) who = avail();
       const ok = who.filter(h => h.transCd <= 0);
       who.filter(h => h.transCd > 0).forEach(h => chatLog('안내', `${heuksuName(h.id)}은(는) 아직 흑수화할 수 없어요 (${Math.ceil(h.transCd / 60)}초 남음).`, '#a89cb8'));
-      ok.forEach(h => { h.transT = 600; h.transCd = 3600; smoke(cxOf(h), cyOf(h)); burst(cxOf(h), cyOf(h), HEUKSU[h.id].accent, 16, 2); });
+      ok.forEach(h => { h.transT = hasRelic('bell2') ? 900 : 600; h.transCd = 3600; smoke(cxOf(h), cyOf(h)); burst(cxOf(h), cyOf(h), HEUKSU[h.id].accent, 16, 2); });
       if (ok.length) { chatLog('안내', `${ok.map(h => HEUKSU[h.id].sign).join('·')} 흑수화! 10초 동안 공격력 ×1.5, 속도 ×1.3`, '#ffb04a'); sfx.transform(); applied = true; }
       if (c.act === 'transform') continue;
     }
@@ -524,6 +524,9 @@ function executeCommand(text) {
 
   if (applied) {
     save.gag--;
+    // 은 재갈 유물: 명령 4번마다 재갈 1개를 돌려받음
+    save.cmdCount = (save.cmdCount || 0) + 1;
+    if (hasRelic('silvergag') && save.cmdCount % 4 === 0) { save.gag++; chatLog('안내', '은 재갈 덕분에 재갈 1개를 돌려받았어요.', '#c8ccd4'); }
     sfx.order();
   }
   return applied;
