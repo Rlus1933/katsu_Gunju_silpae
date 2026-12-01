@@ -159,8 +159,8 @@ const sfx = {
   shoot:  () => audio.tone(900, 0.06, { type: 'triangle', vol: 0.03, slide: -500 }),
   pet:    () => arp(['E5', 'G5'], 0.08, { type: 'sine', vol: 0.045, dur: 0.22 }),
   pinch:  () => audio.tone(900, 0.12, { type: 'square', vol: 0.03, slide: 500 }),
-  stretch: n => audio.tone(320 + n * 60, 0.06, { type: 'triangle', vol: 0.025, slide: 80 }),   // 볼이 늘어날 때 끼익
-  boing:  n => { audio.tone(220, 0.22 + n * 0.04, { type: 'sine', vol: 0.08, slide: 260 + n * 60 }); audio.tone(520, 0.12, { type: 'triangle', vol: 0.03, slide: -260 }); },  // 뽀잉
+  stretch: (n = 1) => audio.tone(320 + n * 60, 0.06, { type: 'triangle', vol: 0.025, slide: 80 }),   // 볼이 늘어날 때 끼익
+  boing:  (n = 1) => { audio.tone(220, 0.22 + n * 0.04, { type: 'sine', vol: 0.08, slide: 260 + n * 60 }); audio.tone(520, 0.12, { type: 'triangle', vol: 0.03, slide: -260 }); },  // 뽀잉
   clear:  () => arp(['A4', 'C5', 'E5', 'A5', 'E5', 'A5'], 0.09, { type: 'triangle', vol: 0.06, dur: 0.28 }),
   fail:   () => arp(['E4', 'D4', 'C4', 'A3'], 0.16, { type: 'triangle', vol: 0.06, dur: 0.4 }),
   whoosh: () => audio.noise(0.25, { vol: 0.05, freq: 800, sweep: 1600 }),
@@ -260,7 +260,7 @@ function openGameMenu() {
 }
 function closeGameMenu() {
   gameMenuOpen = false;
-  gameMenuEl.hidden = true;
+  gameMenuEl.hidden = true; helpEl.hidden = true;
   if (document.activeElement) document.activeElement.blur();
 }
 document.getElementById('menuBtn').addEventListener('click', () => { audio.unlock(); gameMenuOpen ? closeGameMenu() : openGameMenu(); });
@@ -282,6 +282,39 @@ document.getElementById('mTitle').addEventListener('click', () => {
   hasSave = !!loadSave();
   closeGameMenu();
 });
+/* ----- 도움말 창 (메뉴 → 도움말): 탭으로 나눠 보기 ----- */
+const helpEl = document.getElementById('helpPanel');
+function showHelpTab(tab) {
+  helpEl.querySelectorAll('.htabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  helpEl.querySelectorAll('[data-page]').forEach(sec => { sec.hidden = sec.dataset.page !== tab; });
+  helpEl.querySelector('.hbody').scrollTop = 0;
+}
+function openHelp() {
+  // 흑수 능력 목록은 데이터(UTILS)에서 바로 만듦. 아직 합류하지 않은 흑수는 흐리게
+  const list = document.getElementById('helpSkills');
+  list.textContent = '';
+  for (const id of RECRUIT_ORDER) {
+    const u = UTILS[id], d = HEUKSU[id];
+    const li = document.createElement('li');
+    li.style.setProperty('--c', d.accent);
+    if (!save.team.includes(id)) li.className = 'locked';
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = `${heuksuName(id)} · ${u.name}`;
+    const cm = document.createElement('span'); cm.className = 'cm'; cm.textContent = `  "${u.cmd}"`;
+    const ds = document.createElement('span'); ds.className = 'ds'; ds.textContent = fmt(u.desc) + (u.cd ? ` (대기 ${u.cd}초)` : '');
+    li.append(nm, cm, ds); list.append(li);
+  }
+  helpEl.hidden = false; gameMenuEl.hidden = true;
+  showHelpTab('basic');
+  setTimeout(() => helpEl.querySelector('.htabs button').focus(), 0);
+}
+function closeHelp() {
+  helpEl.hidden = true; gameMenuEl.hidden = false;
+  setTimeout(() => document.getElementById('mHelp').focus(), 0);
+}
+document.getElementById('mHelp').addEventListener('click', openHelp);
+document.getElementById('hClose').addEventListener('click', closeHelp);
+helpEl.querySelectorAll('.htabs button').forEach(b => b.addEventListener('click', () => showHelpTab(b.dataset.tab)));
+helpEl.addEventListener('click', e => { if (e.target === helpEl) closeHelp(); });   // 바깥 어두운 곳을 누르면 닫힘
 document.getElementById('mReset').addEventListener('click', () => {
   menuMainEl.hidden = true; menuConfirmEl.hidden = false;
   setTimeout(() => document.getElementById('mResetNo').focus(), 0);
@@ -305,7 +338,7 @@ document.getElementById('mResetYes').addEventListener('click', () => {
 window.addEventListener('keydown', e => {
   // 메뉴 창이 열려 있으면: Esc로 닫기, 그 밖의 키는 게임에 전달하지 않음 (Tab·엔터는 버튼 조작용)
   if (gameMenuOpen) {
-    if (e.code === 'Escape') { e.preventDefault(); if (!menuConfirmEl.hidden) document.getElementById('mResetNo').click(); else closeGameMenu(); }
+    if (e.code === 'Escape') { e.preventDefault(); if (!helpEl.hidden) closeHelp(); else if (!menuConfirmEl.hidden) document.getElementById('mResetNo').click(); else closeGameMenu(); }
     return;
   }
   if (document.activeElement && document.activeElement.tagName === 'INPUT') return;   // 채팅·이름 입력 중에는 게임 조작 안 함
@@ -585,6 +618,7 @@ function buildStage(idx, area = 0) {
     });
   });
   (info.chests || []).forEach(([tx, ty]) => world.chests.push({ x: tx * T, y: (ty + 1) * T - 8, w: 9, h: 8, open: false }));
+  world.marks = (info.marks || []).map(([x, y, who, cmd]) => ({ x: x * T + T / 2, y: y * T, who, cmd, done: false }));
   world.waves = (info.waves || []).slice().sort((a, b) => a.t - b.t);
   world.cam.x = clamp(cxOf(katsu) - W / 2, 0, map.w * T - W);
   world.cam.y = clamp(cyOf(katsu) - H / 2, 0, map.h * T - H);
@@ -618,16 +652,28 @@ function supported(x, y, w, h) {
   for (let tx = Math.floor(x / T); tx <= Math.floor((x + w - 1) / T); tx++) if (tileAt(tx, ty) !== 0) return true;
   return false;
 }
+// 양옆 3칸 안이 모두 2칸 넘는 벽으로 막힌 좁은 틈인지 (갇히는 자리)
+function pocketed(x, y, w, h) {
+  const l = Math.floor(x / T), r = Math.floor((x + w - 1) / T), ty = Math.floor((y + h - 1) / T);
+  const wall = (tx) => tileAt(tx, ty) === 1 && tileAt(tx, ty - 1) === 1;
+  let L = false, R = false;
+  for (let d = 1; d <= 3; d++) { if (wall(l - d)) L = true; if (wall(r + d)) R = true; }
+  return L && R;
+}
+// 적이 서 있어도 되는 자리: 벽과 겹치지 않고, 발밑이 있고, 좁은 틈이 아님
+function goodSpot(e, x, y, fly) {
+  return bodyFree(x, y, e.w, e.h) && (fly || (supported(x, y, e.w, e.h) && !pocketed(x, y, e.w, e.h)));
+}
 function placeSafely(e) {
   const fly = ENEMY[e.type].fly;
-  if (bodyFree(e.x, e.y, e.w, e.h) && (fly || supported(e.x, e.y, e.w, e.h))) return;
+  if (goodSpot(e, e.x, e.y, fly)) return;
   const baseRow = Math.floor((e.y + e.h - 1) / T);
   let best = null, bestCost = 1e9;
   for (let dx = -96; dx <= 96; dx += 4) {
     const x = clamp(e.x + dx, T, world.map.w * T - T - e.w);
     for (let r = baseRow - 8; r <= baseRow + 10; r++) {
       const y = fly ? e.y + (r - baseRow) * T : (r + 1) * T - e.h;
-      if (!bodyFree(x, y, e.w, e.h) || (!fly && !supported(x, y, e.w, e.h))) continue;
+      if (!goodSpot(e, x, y, fly)) continue;
       const cost = Math.abs(dx) + Math.abs(r - baseRow) * 10;
       if (cost < bestCost) { bestCost = cost; best = { x, y }; }
     }
@@ -830,6 +876,7 @@ function updateCarry() {
     K.onGround = true;
     h.x = cxOf(K) + h.face * 10 - h.w / 2; h.y = K.y + K.h - h.h; h.path = null; h.wp = null;
     dust(cxOf(K), K.y + K.h); say(h, '착지 완료!');
+    for (const m of world.marks || []) if (Math.abs(m.x - (c.x0 + c.x1) / 2) < 70 && Math.abs(m.y - Math.min(c.y0, c.y1)) < 90) m.done = true;
   }
 }
 
@@ -875,7 +922,12 @@ function useUtil(h) {
   const K = katsu;
   switch (h.id) {
     case 'jin': K.shield = true; burst(cxOf(K), cyOf(K), '#bfe2f2', 14, 1.4); sayLog(h, '...지켜 주마.'); break;
-    case 'sul': world.sniffT = 1200; sayLog(h, '킁킁, 보물 냄새는 이쪽이에요!'); break;
+    case 'sul': {   // 10초 동안 미니맵에 모든 상자 표시 + 가장 가까운 상자 쪽 화살표
+      world.sniffT = 600 + (hasRelic('mapfrag') ? 300 : 0);
+      const left = world.chests.filter(c => !c.open).length;
+      sayLog(h, left ? `킁킁, 보물 냄새가 ${left}군데서 나요! 가까운 건 이쪽!` : '킁킁... 이 근처엔 보물 냄새가 안 나요.');
+      break;
+    }
     case 'chuk':
       if (!K.onGround) return '땅에 서 있을 때만 던져 올릴 수 있어요.';
       summonBeside(h); K.vy = -7.2; K.coyote = 0; K.jumpBuf = 0; world.shake = 3; sfx.boom(); sayLog(h, '...날아라.'); break;
@@ -1019,6 +1071,12 @@ function moveTo(h, tx, ty, arrive = 5) {
   }
   if (h.wp && (routed || (!h.onGround && h.wp.t-- > 0))) { tx = h.wp.x; ty = h.wp.y; arrive = 2; }
   else h.wp = null;
+  // 다음 칸이 옆의 낮은 곳이면: 칸 가운데에 닿아도 몸이 넓으면 턱에 걸쳐 멈출 수 있음
+  // → 몸 폭만큼 더 걸어가서 턱에서 확실히 내려가게 함 (튀어나온 바위 위에 멈추는 문제)
+  if (routed && h.onGround && ty > feet + 4 && curNode >= 0) {
+    const cx0 = (curNode % world.nav.w) * T + T / 2;
+    if (Math.abs(tx - cx0) >= T / 2) tx += Math.sign(tx - cx0) * (h.w / 2 + 2);
+  }
   // 다음 칸이 위쪽이면: 지금 칸 가운데(머리 위가 뚫린 곳)로 먼저 간 뒤 그 자리에서 뜀
   let forceJump = false;
   if (routed && h.onGround && ty < feet - 10 && curNode >= 0) {
@@ -1259,7 +1317,10 @@ function updateHeuksu(h) {
   if (h.id === 'chuk') {
     for (const e of world.enemies) {
       if (e.dead || ENEMY[e.type].fly || e.type === 'boss' || !overlap(h, e)) continue;
-      e.x = cxOf(e) < cxOf(h) ? h.x - e.w : h.x + h.w; e.vx = 0;
+      // 벽이 없을 때만 밀어냄 (바위·벽 속으로 밀어 넣지 않게)
+      const nx = cxOf(e) < cxOf(h) ? h.x - e.w : h.x + h.w;
+      if (bodyFree(nx, e.y, e.w, e.h)) e.x = nx;
+      e.vx = 0;
     }
   }
   h.vy = Math.min(h.vy + GRAVITY, 6);
@@ -1560,11 +1621,47 @@ function drawObstacleHelp() {
   const near = Math.hypot(cxOf(K) - sx, cyOf(K) - sy) < 90 || (Math.abs(cxOf(K) - (b.x + b.w / 2)) < 70 && cyOf(K) > b.y - 20 && cyOf(K) < b.y + b.h + 30);
   if (!near) return;
   if (!ob.tipped) { ob.tipped = true; chatLog('관문', `${ob.name}: ${ob.why} 엔터 → "${ob.cmd}"`, '#ffe066'); }
-  const A = HEUKSU[ob.who].accent;
-  const by = world.banner ? 66 : 40;                     // 화면 위쪽 가운데 (채팅 기록과 겹치지 않게)
-  frame(66, by, 188, 26, 'rgba(20,14,30,0.92)', A);
-  text(`${ob.name} · ${jo(heuksuName(ob.who), '이', '가')} 필요해요`, W / 2, by + 3, 7, A, 'center', false);
-  text(`엔터 → "${ob.cmd}"`, W / 2, by + 14, 7.5, '#ffe8a0', 'center', false);
+}
+/* ---------- 꼭 흑수에게 명령해야 하는 곳 위의 큰 '!' 표시 ----------
+   관문(덩굴, 잠긴 문, 바위 …)과 묘가 업어 넘겨야 하는 벽 위에 떠 있고,
+   가까이 가면 누구에게 뭐라고 말할지 말풍선으로 알려 줌 */
+function drawCommandMarks() {
+  const ob = world.ob, list = [];
+  if (ob && !ob.solved) list.push({ x: ob.sign[0] * T + T / 2, y: ob.sign[1] * T - 14, who: ob.who, cmd: ob.cmd });
+  for (const m of world.marks || []) if (!m.done) list.push(m);
+  for (const m of list) drawMark(m);
+}
+function drawMark(m) {
+  const K = katsu, A = HEUKSU[m.who].accent;
+  const bob = Math.sin(tick * 0.09) * 2;
+  const x = m.x, y = m.y - 10 + bob;                    // 표시 가운데
+  const dist = Math.hypot(cxOf(K) - x, cyOf(K) - y);
+  // 화면 밖 아주 먼 곳은 그리지 않음
+  if (Math.abs(x - world.cam.x - W / 2) > W && Math.abs(y - world.cam.y - H / 2) > H) return;
+  // 퍼지는 고리 (눈에 띄게)
+  const pr = (tick % 60) / 60;
+  ctx.globalAlpha = 0.5 * (1 - pr); ctx.beginPath(); ctx.arc(x, y, 8 + pr * 8, 0, Math.PI * 2); ctx.strokeStyle = A; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = 1;
+  // 큰 동그라미 + 느낌표
+  vCircle('#120c18', x, y, 9.2);
+  vCircle(A, x, y, 8);
+  vCircle('rgba(255,255,255,0.18)', x - 2, y - 2.5, 3.5);
+  vRound('#ffffff', x - 1.4, y - 5.5, 2.8, 7.2, 1.2);     // 느낌표 막대
+  vCircle('#ffffff', x, y + 4.4, 1.5);                    // 느낌표 점
+  // 가까이 오면 말풍선: 누구에게, 뭐라고
+  if (dist < 170) {
+    const known = save.team.includes(m.who);
+    const l1 = known ? `${heuksuName(m.who)}에게 명령해 보세요` : `${heuksuName(m.who)}의 힘이 필요해요`;
+    const l2 = `엔터 → "${m.cmd}"`;
+    ctx.font = `7px ${FONT}`; const w1 = ctx.measureText(fmt(l1)).width;
+    ctx.font = `7.5px ${FONT}`; const w2 = ctx.measureText(fmt(l2)).width;
+    const bw = Math.max(w1, w2) + 12, bh = 25, bx = clamp(x - bw / 2, world.cam.x + 2, world.cam.x + W - bw - 2);
+    const below = y - 14 - bh < world.cam.y + 30;          // 화면 위쪽 끝이면 말풍선을 ! 아래에 (위쪽 상태 표시를 가리지 않게)
+    const byy = below ? y + 14 : y - 14 - bh;
+    frame(bx, byy, bw, bh, 'rgba(20,14,30,0.94)', A);
+    vPath('rgba(20,14,30,0.94)', () => { if (below) { ctx.moveTo(x - 3, byy); ctx.lineTo(x + 3, byy); ctx.lineTo(x, byy - 4); } else { ctx.moveTo(x - 3, byy + bh); ctx.lineTo(x + 3, byy + bh); ctx.lineTo(x, byy + bh + 4); } ctx.closePath(); });
+    text(l1, bx + bw / 2, byy + 3, 7, A, 'center', false);
+    text(l2, bx + bw / 2, byy + 13, 7.5, '#ffe8a0', 'center', false);
+  }
 }
 // 묘의 업어 넘기기가 관문을 건너뛰지 못하게: 두 지점 사이에 아직 안 풀린 관문이 있는지
 function crossesObstacle(x0, y0, x1, y1) {
@@ -1579,6 +1676,7 @@ function crossesObstacle(x0, y0, x1, y1) {
 /* ---------- 16. 적 AI ---------- */
 function updateEnemy(e) {
   const d = ENEMY[e.type];
+  if (tick % 15 === 0 && !bodyFree(e.x, e.y, e.w, e.h)) placeSafely(e);
   if (e.spawnT > 0) { e.spawnT--; return; }
   if (e.stunT > 0) {                                           // 인의 포효에 얼어붙음
     e.stunT--; e.vx *= 0.8;
@@ -2269,7 +2367,9 @@ function openTrainOne(id) {
   openMenu({ title: `${heuksuName(id)}  Lv${heuksuLevel(id)}`, sub: HEUKSU[id].skill, items: all() });
 }
 function openBuyMenu() {
-  const soldOut = i => (i.kind === 'katsu' && hasItem(i.id)) || (i.kind === 'tonic' && (save.tonic || 0) >= 3);
+  // 무기는 한 흑수만 장착할 수 있음: 누군가 장착 중이면 상점에서 사라짐 (그 흑수가 다른 무기로 바꾸면 다시 나옴)
+  const equippedBy = id => save.team.find(h => save.equip[h] === id);
+  const soldOut = i => (i.kind === 'katsu' && hasItem(i.id)) || (i.kind === 'tonic' && (save.tonic || 0) >= 3) || (i.kind === 'weapon' && equippedBy(i.id));
   const stock = SHOP_ITEMS.filter(i => !soldOut(i));
   const make = () => stock.filter(i => !soldOut(i)).map(i => ({
     icon: i.kind === 'gift' ? null : i.id,
@@ -2289,10 +2389,13 @@ function openBuyMenu() {
 }
 function openEquipMenu(item) {
   openMenu({
-    title: `${item.name} 장착`, sub: '누구에게 줄까요? (원래 무기는 사라져요)',
+    title: `${item.name} 장착`, sub: '누구에게 줄까요? (무기는 한 흑수만 · 원래 무기는 상점으로)',
     items: save.team.map(id => ({
       label: heuksuName(id), sub: save.equip[id] ? `지금: ${itemById(save.equip[id]).name}` : '무기 없음', color: HEUKSU[id].accent,
+      disabled: save.equip[id] === item.id,
       act: () => {
+        if (save.team.some(h => save.equip[h] === item.id)) { toast('이미 다른 흑수가 장착하고 있어요.', '#ff9a9a'); return; }   // 중복 장착 막기
+        if ((save.gold || 0) < item.price) { toast('골드가 모자라요.', '#ff9a9a'); return; }
         save.gold -= item.price; save.equip[id] = item.id; sfx.coin();
         closeMenu(); toast(`${heuksuName(id)}에게 ${item.name}을(를) 장착했어요.`); writeSave();
       },
@@ -2738,7 +2841,7 @@ function handleTap(lx, ly) {
   if (state === 'hub' && menu) {
     const r = menuRows();
     const i = r.findIndex(row => ly >= row.y && ly < row.y + row.h && lx > row.x && lx < row.x + row.w);
-    if (i >= 0) { if (menu.sel === i) { const it = menu.items[i]; if (!it.disabled) it.act(); } else { menu.sel = i; sfx.tick(); } }
+    if (i >= 0) { if (menu.sel !== i) { menu.sel = i; sfx.tick(); } }      // 누르면 고르기만 하고, 확인은 E 키(휴대폰은 E 버튼)
     else if (lx > 262 && ly < 30) closeMenu();
     return;
   }
@@ -3487,7 +3590,7 @@ function drawWorldScene() {
   // 거목 줄기는 핵심 전장(거목 맵)에서만
   if (th.trunk && world.final) { px(26 * T, 8 * T, 12 * T, 78 * T, '#2a2418'); for (let y = 10; y < 86; y += 5) px(28 * T + (y % 3) * 8, y * T, 3, 10, '#3a3020'); }
   drawTiles();
-  if (world.kind === 'stage') drawObstacle();
+  if (world.kind === 'stage') { drawObstacle(); drawCommandMarks(); }
   // 구역 표시 (채팅 중이거나 굴 번호)
   if (world.kind === 'stage') {
     if (chatOpen) for (const z of world.zones) {
@@ -3644,7 +3747,7 @@ function drawMinimap() {
   const dot = (b, c, sz = 1.5) => px(mx + cxOf(b) / T * s - sz / 2, my + cyOf(b) / T * s - sz / 2, sz, sz, c);
   for (const e of world.enemies) if (!e.dead && (world.scoutT > 0 || e.aggro || Math.hypot(cxOf(e) - cxOf(katsu), cyOf(e) - cyOf(katsu)) < 220)) dot(e, e.aggro ? '#ff6a4a' : '#a86a4a', world.scoutT > 0 ? 2 : 1.5);
   for (const h of world.heuksu) dot(h, HEUKSU[h.id].accent);
-  for (const c of world.chests) if (!c.open) dot(c, '#ffd84a', hasRelic('mapfrag') || world.sniffT > 0 ? 3 : 1.5);
+  if (world.sniffT > 0 && tick % 24 < 18) for (const c of world.chests) if (!c.open) dot(c, '#ffd84a', 3);   // 술이 냄새를 맡는 동안에만 상자 표시
   if (world.exit) dot(world.exit, exitOpen() ? '#ffe8a0' : '#6a6070', 2);
   if (tick % 30 < 20) dot(katsu, '#ffffff', 2);
   // 카메라가 보는 범위
@@ -3678,7 +3781,7 @@ function drawMenu() {
     text(it.label, r.x + (it.icon ? 12 : 0), r.y, 7.5, it.disabled ? '#6a5c80' : (it.color || (sel ? '#ffe8a0' : '#ffffff')), 'left', false);
     if (sel && it.sub) text(it.sub, r.x + r.w, r.y + 1, 6, '#c8bcd8', 'right', false);
   });
-  text('↑↓ 고르기 · E/엔터 선택 · Esc 뒤로 · 터치는 두 번', W / 2, 162, 6, '#8a7ca0', 'center', false);
+  text('↑↓ 또는 눌러서 고르기 · E 키로 확인 · Esc 뒤로', W / 2, 162, 6.5, '#c8bcd8', 'center', false);
   if (m.toast) { ctx.globalAlpha = clamp(m.toast.t / 30, 0, 1); text(m.toast.msg, W / 2, 150, 7, m.toast.color, 'center'); ctx.globalAlpha = 1; }
 }
 
@@ -3741,26 +3844,31 @@ function drawResult() {
   const r = result;
   drawPanelBg(STAGES[save.stage - 1].theme);
   text(`ROUND ${save.stage} 클리어!`, W / 2, 14, 16, '#ffe066', 'center');
-  let y = 42;
-  text(`흑수환 +${r.hwan}   골드 +${r.gold || 0}`, W / 2, y, 8, '#ffffff', 'center'); y += 12;
-  text(`이번 라운드에 사용한 재갈(명령): ${r.cmds || 0}번`, W / 2, y, 8, '#ffe066', 'center'); y += 14;
-  if (r.mvp) { text(`이번 라운드 MVP: ${heuksuName(r.mvp)}`, W / 2, y, 8, HEUKSU[r.mvp].accent, 'center'); y += 14; }
+  // 글자가 상자 밖으로 넘치지 않게: 줄 수에 맞춰 상자 높이를 정함
+  let y = 36;
+  text(`흑수환 +${r.hwan}  ·  골드 +${r.gold || 0}  ·  사용한 재갈(명령) ${r.cmds || 0}번`, W / 2, y, 8, '#ffffff', 'center'); y += 13;
+  if (r.mvp) { text(`이번 라운드 MVP: ${heuksuName(r.mvp)}`, W / 2, y, 7.5, HEUKSU[r.mvp].accent, 'center'); y += 11; }
   const newOutfit = OUTFITS.find(o => o.at === save.stage);
-  if (newOutfit) { text(`새 복장: ${newOutfit.name} (${newOutfit.desc})`, W / 2, y, 7, '#e8a0a0', 'center'); y += 14; }
-  if (r.rankUp) { text(`{이름}의 칭호가 올랐다: ${RANKS[save.rank].title} (최대 체력 +2, 흑수 공격력 +5%)`, W / 2, y, 7, '#ffe8a0', 'center'); y += 14; }
+  if (newOutfit) { text(`새 복장: ${newOutfit.name} (${newOutfit.desc})`, W / 2, y, 7, '#e8a0a0', 'center'); y += 11; }
+  if (r.rankUp) { text(`{이름}의 칭호가 올랐다: ${RANKS[save.rank].title} (최대 체력 +2, 흑수 공격력 +5%)`, W / 2, y, 7, '#ffe8a0', 'center'); y += 11; }
   if (r.recruit) {
     const d = HEUKSU[r.recruit];
-    frame(70, y, 180, 50, '#231a30', d.accent);
-    ctx.save(); ctx.translate(84, y + 14); ctx.scale(2, 2);
+    y += 3;
+    const bx = 34, bw = 252, tx = bx + 54, tw = bw - 54 - 8;          // 상자 위치·폭, 글자 시작 위치·폭
+    const sk = wrapText(d.skill, tw, 6.5).slice(0, 3);
+    const ab = wrapText(`능력: "${UTILS[r.recruit].cmd}" — ${UTILS[r.recruit].desc}`, tw, 6.5).slice(0, 2);
+    const bh = Math.max(46, 30 + sk.length * 8 + 3 + ab.length * 8 + 4);
+    frame(bx, y, bw, bh, '#231a30', d.accent);
+    ctx.save(); ctx.translate(bx + 14, y + bh / 2 - 10); ctx.scale(2, 2);
     drawHeuksu({ id: r.recruit, face: 1, hurtT: 0, down: 0, atkFx: 0 }, 0, 0);
     ctx.restore();
-    text(`${heuksuName(r.recruit)} (${d.animal})이 합류했다!`, 118, y + 6, 8, d.accent);
-    text(`역할: ${d.role}`, 118, y + 19, 7, '#ffffff');
-    text(`능력: "${UTILS[r.recruit].cmd}"`, 118, y + 46, 6.5, '#9ad8ff', 'left', false);
-    wrapText(d.skill, 124, 6.5).slice(0, 2).forEach((l, i) => text(l, 118, y + 30 + i * 8, 6.5, '#c8bcd8', 'left', false));
-    y += 56;
+    text(`${jo(heuksuName(r.recruit), '이', '가')} 합류했다! (${d.animal})`, tx, y + 5, 8, d.accent);
+    text(`역할: ${d.role}`, tx, y + 17, 7, '#ffffff');
+    sk.forEach((l, i) => text(l, tx, y + 28 + i * 8, 6.5, '#c8bcd8', 'left', false));
+    ab.forEach((l, i) => text(l, tx, y + 28 + sk.length * 8 + 3 + i * 8, 6.5, '#9ad8ff', 'left', false));
+    y += bh + 4;
   }
-  if (screenT > 30 && tick % 50 < 36) text('휴식처로 가기 (스페이스 / 엔터 / 터치)', W / 2, 164, 7, '#ffe8a0', 'center');
+  if (screenT > 30 && tick % 50 < 36) text('휴식처로 가기 (스페이스 / 엔터 / 터치)', W / 2, Math.max(166, Math.min(171, y + 2)), 7, '#ffe8a0', 'center');
 }
 function drawGameOver() {
   px(0, 0, W, H, `rgba(10,4,12,${Math.min(0.82, screenT / 40)})`);

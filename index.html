@@ -128,13 +128,51 @@
   .touch #chatBtn { border-color: var(--jin); color: #ffd0c8; }
   @media (hover: none) and (pointer: coarse) { .touch { display: flex; } }
 
-  /* 조작법 안내 */
-  .help { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
-  .help section { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; min-width: 0; }
-  .help h2 { font-family: var(--font-display); font-weight: 400; font-size: 1.05rem; margin: 0 0 6px; color: var(--sky); }
-  .help p, .help li { margin: 0; font-size: 0.88rem; line-height: 1.55; color: var(--ink); }
-  .help ul { margin: 0; padding-left: 1.1em; }
-  kbd { font-family: var(--font-display); background: #0e0a14; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 0.85em; }
+  /* 도움말 창 (메뉴 → 도움말) */
+  #helpPanel {
+    position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+    padding: 16px; background: rgba(8, 5, 12, 0.78);
+  }
+  #helpPanel .hbox {
+    width: min(100%, 640px); height: min(100%, 600px); display: flex; flex-direction: column;   /* 탭을 바꿔도 창 크기가 그대로 */
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+  }
+  #helpPanel .htop { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px 6px; }
+  #helpPanel h2 { font-family: var(--font-display); font-weight: 400; font-size: 1.4rem; color: var(--gold); margin: 0; }
+  #helpPanel button {
+    font-family: var(--font-display); font-size: 15px; color: var(--ink); background: #231a30;
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer;
+  }
+  #helpPanel button:hover, #helpPanel button:focus-visible { border-color: var(--gold); outline: none; }
+  #helpPanel .htabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 16px 10px; border-bottom: 1px solid var(--line); }
+  #helpPanel .htabs button.on { background: #3a2a4e; border-color: var(--gold); color: var(--gold); }
+  #helpPanel .hbody { overflow-y: auto; padding: 4px 18px 18px; }
+  #helpPanel h3 { font-family: var(--font-display); font-weight: 400; font-size: 1.12rem; color: var(--sky); margin: 16px 0 6px; }
+  #helpPanel p, #helpPanel li, #helpPanel dd { font-size: 0.95rem; line-height: 1.7; color: var(--ink); margin: 0; }
+  #helpPanel ul { margin: 0; padding-left: 1.2em; }
+  #helpPanel li + li { margin-top: 2px; }
+  #helpPanel b { color: #fff3c4; font-weight: 700; }
+  #helpPanel .note { color: var(--dim); font-size: 0.88rem; margin-top: 8px; }
+  #helpPanel dl.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; align-items: center; }
+  #helpPanel dt { font-size: 0.95rem; white-space: nowrap; }
+  #helpPanel dt.hwan { color: #d8b8ff; font-family: var(--font-display); }
+  #helpPanel dt.goldt { color: #ffd84a; font-family: var(--font-display); }
+  #helpPanel .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  #helpPanel .chips span {
+    font-size: 0.9rem; color: var(--gold); background: #0e0a14; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px;
+  }
+  #helpPanel .bang {
+    display: inline-flex; align-items: center; justify-content: center; width: 1.3em; height: 1.3em; border-radius: 50%;
+    background: var(--jin); color: #fff; font-size: 0.95em;
+  }
+  #helpPanel .skills { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 6px 14px; margin-top: 8px; }
+  #helpPanel .skills li { border-left: 3px solid var(--c, var(--line)); padding-left: 8px; }
+  #helpPanel .skills .nm { font-family: var(--font-display); color: var(--c); }
+  #helpPanel .skills .cm { color: var(--gold); }
+  #helpPanel .skills .ds { display: block; color: var(--dim); font-size: 0.85rem; }
+  #helpPanel .skills li.locked { opacity: 0.45; }
+  @media (max-width: 520px) { #helpPanel dl.keys { grid-template-columns: 1fr; gap: 0 0; } #helpPanel dd { margin-bottom: 6px; } }
+  kbd { font-family: var(--font-display); background: #0e0a14; border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; font-size: 0.85em; }
   .ex { color: var(--gold); }
   @media (prefers-reduced-motion: reduce) { #chatLog .line { transition: none; } }
 </style>
@@ -179,6 +217,7 @@
       <div class="box" id="menuMain">
         <h2 id="gameMenuTitle">메뉴</h2>
         <button type="button" id="mResume">계속하기</button>
+        <button type="button" id="mHelp">도움말</button>
         <button type="button" id="mMusic">음악: 켜짐</button>
         <button type="button" id="mSound">효과음: 켜짐</button>
         <button type="button" id="mTitle">처음 화면으로</button>
@@ -208,40 +247,105 @@
     </div>
   </div>
 
-  <div class="help">
-    <section>
-      <h2>조작</h2>
-      <ul>
-        <li><kbd>←</kbd><kbd>→</kbd> 또는 <kbd>A</kbd><kbd>D</kbd> 이동</li>
-        <li><kbd>스페이스</kbd> / <kbd>↑</kbd> 점프 · <kbd>↓</kbd>+점프 발판 아래로</li>
-        <li><kbd>엔터</kbd> 명령 채팅 열기/보내기 (빈 채로 엔터 = 닫기, 명령 중엔 시간이 느려져요)</li>
-        <li><kbd>E</kbd> 휴식처에서 상점·진과 교류 · <kbd>Esc</kbd> 메뉴 (음악·효과음·진행 초기화) · <kbd>N</kbd> 소리 모두 켜기/끄기</li>
-      </ul>
-    </section>
-    <section>
-      <h2>명령 예시</h2>
-      <ul>
-        <li class="ex">진, 왼쪽을 맡아라</li>
-        <li class="ex">오른쪽 적을 우선으로 죽여라</li>
-        <li class="ex">진은 1번 굴, 축은 4번 굴을 막아</li>
-        <li class="ex">궁수를 먼저 처치해 · 모두 따라와 · 술, 나를 지켜</li>
-        <li class="ex">진, 흑수화해 · 잘했어 진</li>
-        <li class="ex">묘, 나를 벽 너머로 데려다 줘 (높은 벽) · 진, 보물 주워 와</li>
-      </ul>
-    </section>
-    <section>
-      <h2>흑수 능력 (흑수마다 대기시간)</h2>
-      <ul>
-        <li class="ex">오, 태워 줘 — 오를 타고 빠르게 (오, 내려 줘)</li>
-        <li class="ex">묘, 업어 줘 · 축, 나를 던져 올려 · 신, 장대로 날려 줘</li>
-        <li class="ex">진, 보호막 씌워 줘 · 미, 따뜻하게 해 줘 · 해, 먹을 것 나눠 줘</li>
-        <li class="ex">술, 보물 냄새 찾아 · 자, 정찰해 · 유, 함성 질러 · 사, 나를 숨겨 줘 · 인, 위협해</li>
-      </ul>
-    </section>
-    <section>
-      <h2>규칙</h2>
-      <p>주인공은 직접 싸우지 않아요. 명령 횟수에는 제한이 없고, 라운드를 깨면 그 라운드에 내린 명령 횟수를 보여 줘요. 싸우라는 명령을 받지 않은 흑수는 소극적으로 싸워요. 누구에게 시킬지 말하지 않으면 AI가 상성과 거리를 따져 알맞은 흑수를 보내요. 라운드를 깰 때마다 흑수가 한 명씩 합류해요. <b>흑수환</b>은 흑수 강화(시술·비전 수련)에, <b>골드</b>는 잡화점 물건에 써요.</p>
-    </section>
+
+  <!-- 도움말 창: 메뉴 → 도움말 -->
+  <div id="helpPanel" hidden role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="hbox">
+      <div class="htop">
+        <h2 id="helpTitle">도움말</h2>
+        <button type="button" id="hClose">닫기 (Esc)</button>
+      </div>
+      <nav class="htabs" aria-label="도움말 목차">
+        <button type="button" data-tab="basic" class="on">조작</button>
+        <button type="button" data-tab="cmd">명령하기</button>
+        <button type="button" data-tab="mark">! 표시 · 관문</button>
+        <button type="button" data-tab="skill">흑수 능력</button>
+        <button type="button" data-tab="grow">성장 · 휴식처</button>
+      </nav>
+      <div class="hbody">
+        <section data-page="basic">
+          <h3>움직이기</h3>
+          <dl class="keys">
+            <dt><kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd></dt><dd>좌우로 이동</dd>
+            <dt><kbd>스페이스</kbd> / <kbd>↑</kbd></dt><dd>점프</dd>
+            <dt><kbd>↓</kbd> + 점프</dt><dd>발판 아래로 내려가기</dd>
+          </dl>
+          <h3>그 밖의 키</h3>
+          <dl class="keys">
+            <dt><kbd>엔터</kbd></dt><dd>명령 채팅 열기 · 보내기 (빈 채로 엔터 = 닫기)</dd>
+            <dt><kbd>E</kbd></dt><dd>상점·진과 교류하기, 상점에서 고른 것 <b>확인</b></dd>
+            <dt><kbd>Esc</kbd></dt><dd>메뉴 열기 · 닫기</dd>
+            <dt><kbd>N</kbd></dt><dd>소리 모두 켜기 · 끄기</dd>
+          </dl>
+          <p class="note">휴대폰에서는 화면 아래 버튼(◀ ▶ · 명령 · E · 점프)을 써요.</p>
+        </section>
+
+        <section data-page="cmd" hidden>
+          <h3>기본 규칙</h3>
+          <ul>
+            <li>주인공은 <b>직접 싸우지 않아요.</b> 이동과 점프만 해요.</li>
+            <li><kbd>엔터</kbd>를 눌러 흑수에게 <b>말로 명령</b>해요. 명령하는 동안 시간이 느려져요.</li>
+            <li>명령 횟수에 제한은 없어요. 라운드를 깨면 <b>사용한 명령 횟수</b>를 보여 줘요.</li>
+            <li>누구에게 시킬지 말하지 않으면, AI가 상성과 거리를 따져 알맞은 흑수를 보내요.</li>
+            <li>싸우라는 명령을 받지 않은 흑수는 <b>소극적으로</b> 싸워요 (약하게, 드물게).</li>
+          </ul>
+          <h3>명령 예시</h3>
+          <div class="chips">
+            <span>진, 왼쪽을 맡아라</span><span>오른쪽 적을 먼저 죽여</span><span>궁수를 먼저 처치해</span>
+            <span>진은 1번 굴, 축은 4번 굴을 막아</span><span>위에 있는 적을 죽이고 와</span>
+            <span>모두 따라와</span><span>나를 호위하며 싸워</span><span>알아서 싸워</span>
+            <span>진, 보물 주워 와</span><span>진, 흑수화해</span><span>잘했어 진</span>
+          </div>
+          <p class="note">위치(왼쪽·오른쪽·위·아래·굴 번호)와 적 종류(궁수, 박쥐, 중갑병 …)를 섞어서 말해도 알아들어요.</p>
+        </section>
+
+        <section data-page="mark" hidden>
+          <h3>큰 <span class="bang">!</span> 표시</h3>
+          <ul>
+            <li>맵에 큰 <b>! 표시</b>가 떠 있는 곳은 <b>특정 흑수에게 명령해야만</b> 지나갈 수 있어요.</li>
+            <li>가까이 가면 말풍선이 떠서 <b>누구에게, 뭐라고</b> 말하면 되는지 알려 줘요.</li>
+            <li>! 표시의 색은 그 일을 할 수 있는 흑수의 색이에요.</li>
+          </ul>
+          <h3>관문 예시</h3>
+          <div class="chips">
+            <span>진, 덩굴 태워</span><span>술, 열쇠 냄새 찾아</span><span>축, 바위 부숴</span><span>묘, 레버 내려</span>
+            <span>자, 틈으로 들어가서 창살 열어</span><span>미, 성문 부숴</span>
+          </div>
+          <h3>높은 벽</h3>
+          <p>점프로 못 넘는 벽은 <span class="ex">묘, 나를 벽 너머로 데려다 줘</span> 라고 하면 묘가 업고 뛰어넘어요.</p>
+        </section>
+
+        <section data-page="skill" hidden>
+          <h3>흑수마다 가진 이동·보조 능력</h3>
+          <p class="note">명령하면 바로 써요. 한 번 쓰면 흑수마다 정해진 시간 동안 다시 못 써요.</p>
+          <ul class="skills" id="helpSkills"></ul>
+        </section>
+
+        <section data-page="grow" hidden>
+          <h3>재화</h3>
+          <dl class="keys">
+            <dt class="hwan">흑수환</dt><dd>흑수 강화에만 써요 (시술소: 시술 · 비전 수련)</dd>
+            <dt class="goldt">골드</dt><dd>잡화점 물건을 살 때 써요 (무기 · 장신구 · 보약 · 선물)</dd>
+          </dl>
+          <h3>강해지는 방법</h3>
+          <ul>
+            <li>적을 쓰러뜨리면 흑수 레벨이 올라요 (최대 Lv8).</li>
+            <li>보물 상자에서 <b>유물</b>을 얻을 수 있어요.</li>
+            <li>무기는 <b>한 흑수만</b> 장착할 수 있어요. 다른 무기로 바꾸면 원래 무기는 상점으로 돌아가요.</li>
+            <li>흑수는 시간이 지나면 체력이 <b>천천히 회복</b>돼요.</li>
+          </ul>
+          <h3>휴식처</h3>
+          <ul>
+            <li>라운드 사이에 쉬어 가는 곳이에요. 상인·시술소·진에게 다가가 <kbd>E</kbd>.</li>
+            <li>상점에서는 <kbd>↑</kbd><kbd>↓</kbd>나 눌러서 고르고, <kbd>E</kbd>로 확인해요.</li>
+            <li>진과 교류하면 얼굴을 직접 누를 수 있어요. <b>볼은 꾹 잡고 끌면</b> 늘어나요.</li>
+            <li>진에게 선물을 주면 가끔 답례 선물을 받아요.</li>
+          </ul>
+          <h3>저장</h3>
+          <p>진행 상황은 이 브라우저에 자동 저장돼요. 구역마다 체크포인트가 있어요. 처음부터 하려면 메뉴 → 진행 초기화.</p>
+        </section>
+      </div>
+    </div>
   </div>
 </main>
 

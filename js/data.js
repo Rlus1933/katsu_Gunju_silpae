@@ -433,6 +433,8 @@ const STAGES = [
       });
       return {
         start: [10, 99], exit: [24, 15],
+        // 꼭 묘에게 부탁해야 넘을 수 있는 감방 벽 위에 '!' 표시 [x, y, 흑수, 명령]
+        marks: floors.slice(0, 6).map((y, i) => [i % 2 === 0 ? 14 : 30, y - 7, 'myo', '묘, 나를 벽 너머로 데려다 줘']),
         groups: [
           { at: [24, 99], list: ['spear', 'shield'] },
           { at: [20, 87], list: ['knight'] },
@@ -599,7 +601,7 @@ const RELICS = [
   { id: 'silvergag', name: '은 피리',       desc: '흑수 이동·보조 능력의 대기시간 25% 감소',      color: '#c8ccd4' },
   { id: 'feather',   name: '군주의 깃털',   desc: '쓰러진 흑수가 두 배 빨리 일어남',               color: '#e8d08a' },
   { id: 'incense',   name: '푸른 향낭',     desc: '흑수가 적을 처치하면 10% 확률로 주인공 체력 1 회복', color: '#6aa8a0' },
-  { id: 'mapfrag',   name: '지도 조각',     desc: '보물 상자에서 흑수환 +3, 미니맵에 상자가 크게 보임', color: '#d8c9a8' },
+  { id: 'mapfrag',   name: '지도 조각',     desc: '보물 상자에서 흑수환 +3, 술의 냄새 찾기가 5초 더 오래감', color: '#d8c9a8' },
   { id: 'jade',      name: '옥 노리개',     desc: '주인공 최대 체력 +3',                           color: '#7ac89a' },
   { id: 'bell2',     name: '청동 방울',     desc: '흑수화가 5초 더 오래 감',                       color: '#c9a54a' },
 ];
@@ -609,7 +611,7 @@ const XP_LEVELS = [4, 10, 18, 28, 40, 55, 72, 92];
 /* ---------- 흑수의 이동·보조 능력 (명령하면 바로 사용, 대기시간 cd초) ---------- */
 const UTILS = {
   jin:  { name: '여의주의 가호', cmd: '진, 보호막 씌워 줘',   desc: '주인공에게 공격을 한 번 막는 보호막',            cd: 30, words: /(보호막|가호)/ },
-  sul:  { name: '보물 냄새',     cmd: '술, 보물 냄새 찾아',   desc: '20초 동안 가까운 보물 상자 방향을 알려 줌',      cd: 40, words: /(냄새|보물\s?찾|탐색)/ },
+  sul:  { name: '보물 냄새',     cmd: '술, 보물 냄새 찾아',   desc: '10초 동안 미니맵에 모든 보물 상자를 보여 주고 가장 가까운 상자로 안내함', cd: 40, words: /(냄새|보물\s?찾|탐색)/ },
   chuk: { name: '던져 올리기',   cmd: '축, 나를 던져 올려',   desc: '주인공을 아주 높이 던져 올림',                   cd: 6,  words: /(던져|들어\s?올려|띄워)/ },
   myo:  { name: '업어 넘기기',   cmd: '묘, 업어 줘',          desc: '벽 너머나 위층으로 업고 뛰어넘음',               cd: 0,  words: null },
   ja:   { name: '정찰',          cmd: '자, 정찰해',           desc: '20초 동안 미니맵에 모든 적을 보여 줌',          cd: 40, words: /(정찰|살펴|염탐)/ },
