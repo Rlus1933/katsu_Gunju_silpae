@@ -198,7 +198,12 @@ function buildAreaOnce(stageIdx, areaNo, seed, simple) {
     c += ri(8, 14);
   }
   // 땅 위의 적 무리 (시작과 출구 근처는 비움)
-  for (let gx = 26; gx < Wd - 16; gx += ri(22, 32)) makeGroup(gx, ground[gx] - 1);
+  for (let gx = 26; gx < Wd - 16; gx += ri(22, 32)) {
+    // 구덩이나 턱이 없는 평평한 곳을 찾아 적 무리를 놓음 (앞뒤로 조금 옮겨 봄)
+    let px0 = -1;
+    for (const d of [0, 2, -2, 4, -4, 6, -6]) { const q = gx + d; if (q > 20 && q < Wd - 12 && ground.slice(q - 3, q + 4).every(v => v === ground[q]) && Math.min(...ground.slice(q - 8, q + 9)) >= ground[q] - 1) { px0 = q; break; } }
+    if (px0 > 0) makeGroup(px0, ground[px0] - 1);
+  }
   // 작은 바위·상자 더미 (2칸 높이, 넘어갈 수 있음)
   if (!simple) for (let k = 0; k < 6; k++) {
     const bx = ri(14, Wd - 20);

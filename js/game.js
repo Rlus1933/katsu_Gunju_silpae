@@ -373,7 +373,8 @@ document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click',
   if (state === 'play') executeCommand(b.dataset.cmd);
 }));
 document.getElementById('chatClose').addEventListener('click', closeChat);
-function updateGagLabel() { document.getElementById('gagLeft').textContent = `재갈 ${save.gag}개 남음 · 명령 1번에 1개`; }
+// 채팅창 오른쪽: 이번 라운드에 내린 명령 횟수
+function updateGagLabel() { document.getElementById('gagLeft').textContent = `이번 라운드 명령 ${save.roundCmd || 0}번`; }
 
 // 채팅 기록에 한 줄 추가
 function chatLog(who, msg, color = '#fff') {
@@ -396,7 +397,7 @@ function chatLog(who, msg, color = '#fff') {
 const SAVE_KEY = 'katsu-save-v2';
 function defaultSave() {
   return {
-    name: '', stage: 0, area: 0, inHub: false, rank: 0, gag: 12, hwan: 4, gold: 30,
+    name: '', stage: 0, area: 0, inHub: false, rank: 0, roundCmd: 0, hwan: 4, gold: 30,
     team: ['jin'], lv: { jin: { hp: 0, atk: 0, spd: 0 } }, equip: {}, items: [], gifts: {}, keepsakes: [],
     jin: { aff: 10 }, xp: {}, skill: {}, relics: [], tonic: 0, cmdCount: 0, kills: 0, time: 0, wins: 0,
   };
@@ -416,7 +417,7 @@ const skillLv = id => (save.skill || {})[id] || 0;
 const SHOP_ITEMS = [
   { id: 'coat',   kind: 'katsu',  name: '낡은 외투',       desc: '{이름} 최대 체력 +4', price: 60 },
   { id: 'sandal', kind: 'katsu',  name: '가벼운 짚신',     desc: '{이름} 이동 속도 +12%', price: 50 },
-  { id: 'pouch',  kind: 'katsu',  name: '재갈 주머니',     desc: '라운드를 깰 때 재갈 +4', price: 70 },
+  { id: 'pouch',  kind: 'katsu',  name: '돈주머니',       desc: '라운드를 깰 때 골드 +20', price: 70 },
   { id: 'seal',   kind: 'katsu',  name: '주인의 인장',     desc: '모든 흑수 공격력 +10%', price: 120 },
   { id: 'bell',   kind: 'katsu',  name: '은방울',          desc: '명령을 받은 흑수가 5초 동안 빨라짐', price: 80 },
   { id: 'charm',  kind: 'katsu',  name: '호신 부적',       desc: '{이름가} 공격을 30% 확률로 막아냄', price: 90 },
@@ -428,7 +429,6 @@ const SHOP_ITEMS = [
   { id: 'tea',    kind: 'gift',   name: '따뜻한 보리차',   desc: '진에게 주는 선물 · 호감도 +8', price: 20, aff: 8 },
   { id: 'whet',   kind: 'gift',   name: '좋은 숫돌',       desc: '진에게 주는 선물 · 호감도 +12', price: 35, aff: 12 },
   { id: 'tonic',  kind: 'tonic',  name: '보약',            desc: '주인공 최대 체력 +2 (최대 3번)', price: 45 },
-  { id: 'gag5',   kind: 'gag',    name: '재갈 꾸러미',     desc: '재갈 5개 (명령 5번)', price: 20, amount: 5 },
 ];
 const itemById = id => SHOP_ITEMS.find(i => i.id === id);
 
@@ -569,6 +569,7 @@ function buildStage(idx, area = 0) {
       const y = d.fly ? g.at[1] * T - 20 - k * 4 : (g.at[1] + 1) * T - d.h;
       const e = createEnemy(type, x, y);
       e.group = gi; e.aggro = false; e.spawnT = 0;
+      placeSafely(e);
       world.enemies.push(e);
     });
   });
@@ -595,6 +596,33 @@ function createHeuksu(id, x, y) {
     orbT: 600, transT: 0, transCd: 0, burnT: 0, retreatT: 0, hungry: false, pounce: false, staff: null, lashes: null,
   };
 }
+// 적이 벽 속에 박히거나 허공에 뜨지 않게, 가장 가까운 빈 자리로 옮김
+function bodyFree(x, y, w, h) {
+  for (let ty = Math.floor(y / T); ty <= Math.floor((y + h - 1) / T); ty++)
+    for (let tx = Math.floor(x / T); tx <= Math.floor((x + w - 1) / T); tx++) if (tileAt(tx, ty) === 1) return false;
+  return true;
+}
+function supported(x, y, w, h) {
+  const ty = Math.floor((y + h + 1) / T);
+  for (let tx = Math.floor(x / T); tx <= Math.floor((x + w - 1) / T); tx++) if (tileAt(tx, ty) !== 0) return true;
+  return false;
+}
+function placeSafely(e) {
+  const fly = ENEMY[e.type].fly;
+  if (bodyFree(e.x, e.y, e.w, e.h) && (fly || supported(e.x, e.y, e.w, e.h))) return;
+  const baseRow = Math.floor((e.y + e.h - 1) / T);
+  let best = null, bestCost = 1e9;
+  for (let dx = -96; dx <= 96; dx += 4) {
+    const x = clamp(e.x + dx, T, world.map.w * T - T - e.w);
+    for (let r = baseRow - 8; r <= baseRow + 10; r++) {
+      const y = fly ? e.y + (r - baseRow) * T : (r + 1) * T - e.h;
+      if (!bodyFree(x, y, e.w, e.h) || (!fly && !supported(x, y, e.w, e.h))) continue;
+      const cost = Math.abs(dx) + Math.abs(r - baseRow) * 10;
+      if (cost < bestCost) { bestCost = cost; best = { x, y }; }
+    }
+  }
+  if (best) { e.x = best.x; e.y = best.y; }
+}
 function createEnemy(type, x, y) {
   const d = ENEMY[type];
   const scale = 1 + (world.kind === 'stage' ? world.idx * 0.08 : 0);
@@ -614,6 +642,7 @@ function spawnAt(p, list) {
     const e = createEnemy(type, x, y);
     e.spawnT = 30 + k * 6;
     e.fromWave = true;
+    placeSafely(e);
     world.enemies.push(e);
   });
 }
@@ -858,7 +887,7 @@ function useUtil(h) {
       summonBeside(h); K.vy = -5.6; K.vx = K.face * 4; K.boostT = 40; K.coyote = 0; sfx.whoosh(); sayLog(h, '끼끼, 날아라!'); break;
     default: return '이 흑수는 그런 능력이 없어요.';
   }
-  h.utilCd = UTILS[h.id].cd * 60;
+  h.utilCd = Math.round(UTILS[h.id].cd * 60 * (hasRelic('silvergag') ? 0.75 : 1));   // 은 피리: 대기시간 25% 감소
   return null;
 }
 // 오 타기: 오의 등에 타면 이동 속도 2.3배
@@ -1624,7 +1653,7 @@ const ENEMY_AI = {
     if (Math.abs(dx) < 12 && Math.abs(dy) < 14 && e.atkCd <= 0) { e.wind = 12; e.atkCd = 70; return; }
     if (!e.onGround) return;
     e.vx *= 0.8;
-    if (--e.t <= 0) { e.face = Math.sign(dx) || 1; e.vx = e.face * rand(1, 1.6); e.vy = dy < -16 ? -4.4 : -rand(2.4, 3.2); e.t = rand(40, 70); }
+    if (--e.t <= 0 || e.hitWall) { e.face = Math.sign(dx) || 1; e.vx = e.face * rand(1, 1.6); e.vy = (dy < -16 || e.hitWall) ? -4.6 : -rand(2.4, 3.2); e.t = rand(40, 70); }
   },
   bat(e, d, tgt, dx, dy, dist) {
     e.t++; e.face = Math.sign(dx) || 1;
@@ -1834,8 +1863,7 @@ function openChest(c, by) {
   }
   const r = Math.random();
   if (r < 0.3) { const n = 3 + Math.floor(Math.random() * 4); save.hwan += n; popText(cxOf(c), c.y - 8, `흑수환 +${n}`, '#c89aff'); chatLog(who, `흑수환 ${n}개를 얻었어요.`, '#ffe066'); }
-  else if (r < 0.55) { const n = 15 + Math.floor(Math.random() * 16); save.gold = (save.gold || 0) + n; popText(cxOf(c), c.y - 8, `골드 +${n}`, '#ffd84a'); chatLog(who, `골드 ${n}을(를) 얻었어요.`, '#ffe066'); }
-  else if (r < 0.75) { const n = 3 + Math.floor(Math.random() * 3); save.gag += n; popText(cxOf(c), c.y - 8, `재갈 +${n}`, '#ffe066'); chatLog(who, `재갈 ${n}개를 얻었어요.`, '#ffe066'); }
+  else if (r < 0.7) { const n = 15 + Math.floor(Math.random() * 16); save.gold = (save.gold || 0) + n; popText(cxOf(c), c.y - 8, `골드 +${n}`, '#ffd84a'); chatLog(who, `골드 ${n}을(를) 얻었어요.`, '#ffe066'); }
   else { K.hp = K.maxHp; popText(cxOf(c), c.y - 8, '체력 회복', '#7dffa0'); chatLog(who, '약초로 {이름}의 체력을 모두 회복했어요.', '#ffe066'); }
   burst(cxOf(c), c.y, '#ffe066', 12, 1.6);
 }
@@ -1933,10 +1961,11 @@ function winStage() {
 // 라운드를 깨고 결과 정리: 보상, 새 흑수, 칭호 상승
 function finishStage() {
   const idx = world.idx;
-  const reward = { hwan: 5 + idx, gold: 40 + idx * 10, gag: 6 + (hasItem('pouch') ? 4 : 0), recruit: null, rankUp: false, mvp: null };
+  const reward = { hwan: 5 + idx, gold: 40 + idx * 10, cmds: save.roundCmd || 0, recruit: null, rankUp: false, mvp: null };
   save.hwan += reward.hwan;
+  if (hasItem('pouch')) reward.gold += 20;                 // 돈주머니
   save.gold = (save.gold || 0) + reward.gold;
-  save.gag += reward.gag;
+  save.roundCmd = 0;                                       // 다음 라운드 명령 횟수는 0부터
   save.time += world.time;
   // MVP: 가장 많이 처치한 흑수
   let best = 0;
@@ -1970,7 +1999,7 @@ function startStage(idx, area = 0) {
   screenT = 0;
   if (idx === 0 && area === 0) {
     chatLog('흑수 - 진', '...가자, {이름}.', HEUKSU.jin.accent);
-    chatLog('안내', '엔터를 누르면 채팅창이 열려요. 흑수에게 말로 명령하세요. 명령 1번에 재갈 1개가 들어요.', '#9ad8ff');
+    chatLog('안내', '엔터를 누르면 채팅창이 열려요. 흑수에게 말로 명령하세요. 명령 횟수에는 제한이 없어요.', '#9ad8ff');
     chatLog('안내', '싸우라는 명령을 받지 않은 흑수는 소극적으로 싸워요 (약하게, 드물게).', '#9ad8ff');
   }
 }
@@ -2172,7 +2201,7 @@ function openShopMenu() {
   openMenu({
     title: '떠돌이 상인의 잡화점', sub: '"골드만 있으면 뭐든 팔지. 흑수환 시술은 옆집 시술소에서 받게."',
     items: [
-      { label: '물건 사기', sub: '무기 · 장신구 · 보약 · 선물 · 재갈', act: openBuyMenu },
+      { label: '물건 사기', sub: '무기 · 장신구 · 보약 · 선물', act: openBuyMenu },
       { label: '유물 보관함', sub: `찾은 유물 ${(save.relics || []).length} / ${RELICS.length}`, act: openRelicBox },
       { label: '나가기', act: closeMenu },
     ],
@@ -2230,7 +2259,7 @@ function openBuyMenu() {
   const soldOut = i => (i.kind === 'katsu' && hasItem(i.id)) || (i.kind === 'tonic' && (save.tonic || 0) >= 3);
   const stock = SHOP_ITEMS.filter(i => !soldOut(i));
   const make = () => stock.filter(i => !soldOut(i)).map(i => ({
-    icon: i.kind === 'gag' ? 'gag' : i.kind === 'gift' ? null : i.id,
+    icon: i.kind === 'gift' ? null : i.id,
     label: `${i.name}  (골드 ${i.price})`, sub: i.desc + (i.kind === 'gift' && save.gifts[i.id] ? ` · 가진 개수 ${save.gifts[i.id]}` : ''),
     act: () => {
       if ((save.gold || 0) < i.price) { toast('골드가 모자라요.', '#ff9a9a'); return; }
@@ -2238,7 +2267,6 @@ function openBuyMenu() {
       save.gold -= i.price; sfx.coin();
       if (i.kind === 'katsu') { save.items.push(i.id); toast(`${i.name}을(를) 샀어요.`); }
       if (i.kind === 'gift') { save.gifts[i.id] = (save.gifts[i.id] || 0) + 1; toast(`${i.name}을(를) 샀어요. 진에게 줄 수 있어요.`); }
-      if (i.kind === 'gag') { save.gag += i.amount; toast(`재갈 ${i.amount}개를 샀어요.`); }
       if (i.kind === 'tonic') { save.tonic = (save.tonic || 0) + 1; toast(`보약을 마셨어요. 최대 체력 +2 (${save.tonic}/3)`); }
       menu.items = make().concat([{ label: '돌아가기', act: closeMenu }]);
       writeSave();
@@ -2366,7 +2394,7 @@ function drawJinView() {
 }
 
 /* ---------- 진의 답례 선물 ----------
-   추억 물건과 장신구는 한 번 받으면 다시 받지 않음 (재갈·흑수환은 여러 번 받을 수 있음) */
+   추억 물건과 장신구는 한 번 받으면 다시 받지 않음 (흑수환·골드는 여러 번 받을 수 있음) */
 const JIN_KEEPSAKES = [
   { id: 'wood',   name: '나무 토막',         desc: '흑수 진이 당신을 생각하며 깎은 나무 토막' },
   { id: 'pebble', name: '반들반들한 조약돌', desc: '흑수 진이 주워 온 반들반들한 조약돌' },
@@ -2380,8 +2408,7 @@ function jinGift(jin) {
     const g = pick(unique);
     if (g.keep) { save.keepsakes.push(g.keep.desc); gift = { icon: g.keep.id, name: g.keep.name, desc: g.keep.desc + ' · 추억 상자에 보관했어요' }; }
     else { save.items.push(g.item.id); gift = { icon: g.item.id, name: g.item.name, desc: g.item.desc }; }
-  } else if (Math.random() < 0.5) { save.gag += 3; gift = { icon: 'gag', name: '재갈 3개', desc: '명령을 3번 더 내릴 수 있어요' }; }
-  else if (Math.random() < 0.5) { save.hwan += 5; gift = { icon: 'hwan', name: '흑수환 5개', desc: '흑수환 시술소에서 흑수를 강화할 때 써요' }; }
+  } else if (Math.random() < 0.5) { save.hwan += 5; gift = { icon: 'hwan', name: '흑수환 5개', desc: '흑수환 시술소에서 흑수를 강화할 때 써요' }; }
   else { save.gold = (save.gold || 0) + 40; gift = { icon: 'gold', name: '골드 40', desc: '잡화점에서 물건을 살 때 써요' }; }
   chatLog(heuksuName('jin'), '...이거, 가져라.', HEUKSU.jin.accent);
   chatLog('안내', `진에게서 ${gift.name}을(를) 받았어요!`, '#ffe066');
@@ -2431,7 +2458,7 @@ function drawGiftIcon(id, cx, cy, s) {
       for (let i = -3; i <= 4; i += 1.4) vLine('#8a7044', 0.3, [-2.6, i, 2.6, i - 0.6]);
       vCurve('#7a2e2e', 0.6, -2.6, -2, 0, -5.6, 2.6, -2.6);
       break;
-    case 'pouch':    // 재갈 주머니
+    case 'pouch':    // 돈주머니
       vPath('#6e4a32', () => ctx.ellipse(0, 1.4, 4.6, 4, 0, 0, Math.PI * 2));
       vPath('#5a3a26', () => { ctx.moveTo(-2.4, -2); ctx.lineTo(2.4, -2); ctx.lineTo(1.6, -4.2); ctx.lineTo(-1.6, -4.2); ctx.closePath(); });
       vLine('#c9a54a', 0.5, [-2.4, -2, 2.4, -2]); vCurve('#c9a54a', 0.4, 2.4, -2, 4.6, -3, 4, -5.4);
@@ -3448,14 +3475,12 @@ function drawWorldScene() {
 }
 
 // 위쪽 상태 표시
-// 재화 표시: 재갈(명령), 흑수환(흑수 강화), 골드(물건 사기)
+// 재화 표시: 흑수환(흑수 강화), 골드(물건 사기)
 function drawCurrency(x, y) {
-  px(x, y + 1, 5, 5, '#c9a54a'); px(x + 1, y + 2, 3, 1, '#2a2030');        // 재갈 아이콘
-  text(`재갈 ${save.gag}`, x + 7, y - 1, 7, '#ffe066');
-  px(x + 42, y + 1, 5, 5, '#6a3aa0'); px(x + 43, y + 2, 3, 3, '#c89aff');  // 흑수환 아이콘
-  text(`흑수환 ${save.hwan}`, x + 49, y - 1, 7, '#d8b8ff');
-  vCircle('#e8c25a', x + 96.5, y + 3.5, 2.8); px(x + 95.5, y + 2.5, 2, 2, '#2a2030');   // 엽전(골드) 아이콘
-  text(`골드 ${save.gold || 0}`, x + 101, y - 1, 7, '#ffd84a');
+  px(x, y + 1, 5, 5, '#6a3aa0'); px(x + 1, y + 2, 3, 3, '#c89aff');        // 흑수환 아이콘
+  text(`흑수환 ${save.hwan}`, x + 7, y - 1, 7, '#d8b8ff');
+  vCircle('#e8c25a', x + 54.5, y + 3.5, 2.8); px(x + 53.5, y + 2.5, 2, 2, '#2a2030');   // 엽전(골드) 아이콘
+  text(`골드 ${save.gold || 0}`, x + 59, y - 1, 7, '#ffd84a');
 }
 function drawHUD() {
   const K = katsu;
@@ -3605,7 +3630,7 @@ function drawIntro() {
   if (OBi) { text(`관문: ${OBi.name}`, 30, y, 8, HEUKSU[OBi.who].accent); text(`${OBi.why} → "${OBi.cmd}"`, 30, y + 11, 6.5, '#e8e0f0'); y += 26; }
   text('명령 예시', 30, y, 8, '#9ad8ff'); y += 12;
   wrapText(S.hint, 260, 7).forEach(l => { text(l, 30, y, 7, '#e8e0f0'); y += 10; });
-  text(`흑수 ${save.team.length}명 · 재갈 ${save.gag}개 · 흑수환 ${save.hwan}개`, W / 2, 152, 7, '#c8bcd8', 'center');
+  text(`흑수 ${save.team.length}명 · 흑수환 ${save.hwan}개 · 골드 ${save.gold || 0}`, W / 2, 152, 7, '#c8bcd8', 'center');
   if (screenT > 20 && tick % 50 < 36) text('스페이스 / 엔터 / 화면 터치로 출발', W / 2, 164, 7, '#ffe8a0', 'center');
 }
 function drawResult() {
@@ -3613,7 +3638,8 @@ function drawResult() {
   drawPanelBg(STAGES[save.stage - 1].theme);
   text(`ROUND ${save.stage} 클리어!`, W / 2, 14, 16, '#ffe066', 'center');
   let y = 42;
-  text(`흑수환 +${r.hwan}   골드 +${r.gold || 0}   재갈 +${r.gag}`, W / 2, y, 8, '#ffffff', 'center'); y += 14;
+  text(`흑수환 +${r.hwan}   골드 +${r.gold || 0}`, W / 2, y, 8, '#ffffff', 'center'); y += 12;
+  text(`이번 라운드에 사용한 재갈(명령): ${r.cmds || 0}번`, W / 2, y, 8, '#ffe066', 'center'); y += 14;
   if (r.mvp) { text(`이번 라운드 MVP: ${heuksuName(r.mvp)}`, W / 2, y, 8, HEUKSU[r.mvp].accent, 'center'); y += 14; }
   const newOutfit = OUTFITS.find(o => o.at === save.stage);
   if (newOutfit) { text(`새 복장: ${newOutfit.name} (${newOutfit.desc})`, W / 2, y, 7, '#e8a0a0', 'center'); y += 14; }

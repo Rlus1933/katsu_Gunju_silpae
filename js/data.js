@@ -497,9 +497,9 @@ const STAGES = [
         groups: [
           { at: [40, 19], list: ['assassin'] },
           { at: [72, 20], list: ['archer', 'spear'] },
-          { at: [60, 39], list: ['spear', 'spear', 'thief'] },
+          { at: [58, 22], list: ['spear', 'spear', 'thief'] },
           { at: [125, 19], list: ['archer', 'archer'] },
-          { at: [140, 39], list: ['shield', 'thief', 'thief'] },
+          { at: [140, 22], list: ['shield', 'thief', 'thief'] },
           { at: [172, 18], list: ['spear', 'archer'] },
         ],
         chests: [[99, 39], [149, 39]],
@@ -596,7 +596,7 @@ const RELICS = [
   { id: 'cord2',     name: '붉은 실팔찌',   desc: '흑수의 공격 간격 -12%',                         color: '#c8504a' },
   { id: 'drum',      name: '오래된 전고',   desc: '싸우라는 명령을 받은 흑수 공격력 +15%',         color: '#b08a5a' },
   { id: 'pouchH',    name: '흑수환 주머니', desc: '적이 흑수환을 더 자주 떨어뜨림',                color: '#8a5ab0' },
-  { id: 'silvergag', name: '은 재갈',       desc: '명령을 4번 내릴 때마다 재갈 1개를 돌려받음',    color: '#c8ccd4' },
+  { id: 'silvergag', name: '은 피리',       desc: '흑수 이동·보조 능력의 대기시간 25% 감소',      color: '#c8ccd4' },
   { id: 'feather',   name: '군주의 깃털',   desc: '쓰러진 흑수가 두 배 빨리 일어남',               color: '#e8d08a' },
   { id: 'incense',   name: '푸른 향낭',     desc: '흑수가 적을 처치하면 10% 확률로 주인공 체력 1 회복', color: '#6aa8a0' },
   { id: 'mapfrag',   name: '지도 조각',     desc: '보물 상자에서 흑수환 +3, 미니맵에 상자가 크게 보임', color: '#d8c9a8' },
@@ -606,7 +606,7 @@ const RELICS = [
 // 흑수 레벨: 처치 경험치가 이 값에 닿을 때마다 1씩 오름 (최대 8)
 const XP_LEVELS = [4, 10, 18, 28, 40, 55, 72, 92];
 
-/* ---------- 흑수의 이동·보조 능력 (명령하면 바로 사용, 재갈 1개, 대기시간 cd초) ---------- */
+/* ---------- 흑수의 이동·보조 능력 (명령하면 바로 사용, 대기시간 cd초) ---------- */
 const UTILS = {
   jin:  { name: '여의주의 가호', cmd: '진, 보호막 씌워 줘',   desc: '주인공에게 공격을 한 번 막는 보호막',            cd: 30, words: /(보호막|가호)/ },
   sul:  { name: '보물 냄새',     cmd: '술, 보물 냄새 찾아',   desc: '20초 동안 가까운 보물 상자 방향을 알려 줌',      cd: 40, words: /(냄새|보물\s?찾|탐색)/ },

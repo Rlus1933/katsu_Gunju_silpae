@@ -356,7 +356,7 @@ function executeCommand(text) {
   }
   const isOrder = c => c.act && c.act !== 'praise';
   const orders = clauses.filter(isOrder);
-  // 칭찬 / 부르기 (재갈을 쓰지 않음)
+  // 칭찬 / 부르기 (명령 횟수에 세지 않음)
   for (const c of clauses) {
     if (c.act === 'praise') {
       const ids = c.who.length ? c.who : ['jin'];
@@ -367,10 +367,6 @@ function executeCommand(text) {
     if (!clauses.some(c => c.act === 'praise' || c.who.length)) {
       chatLog('안내', '흑수들이 고개를 갸웃합니다. 예: "진, 왼쪽을 맡아라" / "궁수를 먼저 처치해" / "모두 따라와"', '#a89cb8');
     }
-    return false;
-  }
-  if (save.gag <= 0) {
-    chatLog('안내', '재갈이 없어 명령을 내릴 수 없어요. 흑수들은 마지막 명령대로 움직여요.', '#ff9a9a');
     return false;
   }
 
@@ -402,7 +398,7 @@ function executeCommand(text) {
       if (ok.length) { chatLog('안내', `${ok.map(h => HEUKSU[h.id].sign).join('·')} 흑수화! 10초 동안 공격력 ×1.5, 속도 ×1.3`, '#ffb04a'); sfx.transform(); applied = true; }
       if (c.act === 'transform') continue;
     }
-    if (c.act === 'dismount') { if (world.ride) dismount(); continue; }        // 내리기는 재갈이 들지 않음
+    if (c.act === 'dismount') { if (world.ride) dismount(); continue; }        // 내리기는 명령 횟수에 세지 않음
     if (c.act === 'util') {
       const id = c.util, h = world.heuksu.find(x => x.id === id), U = UTILS[id];
       if (!h) { chatLog('안내', `${jo(heuksuName(id), '이', '가')} 아직 동료가 아니에요.`, '#a89cb8'); continue; }
@@ -546,10 +542,10 @@ function executeCommand(text) {
   }
 
   if (applied) {
-    save.gag--;
-    // 은 재갈 유물: 명령 4번마다 재갈 1개를 돌려받음
+    // 명령 횟수만 셈 (전체 / 이번 라운드). 라운드를 깨면 이번 라운드 횟수를 보여 줌
     save.cmdCount = (save.cmdCount || 0) + 1;
-    if (hasRelic('silvergag') && save.cmdCount % 4 === 0) { save.gag++; chatLog('안내', '은 재갈 덕분에 재갈 1개를 돌려받았어요.', '#c8ccd4'); }
+    save.roundCmd = (save.roundCmd || 0) + 1;
+    updateGagLabel();
     sfx.order();
   }
   return applied;
