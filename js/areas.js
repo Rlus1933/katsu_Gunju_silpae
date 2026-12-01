@@ -206,8 +206,13 @@ function buildAreaOnce(stageIdx, areaNo, seed, simple) {
   }
   // 작은 바위·상자 더미 (2칸 높이, 넘어갈 수 있음)
   if (!simple) for (let k = 0; k < 6; k++) {
-    const bx = ri(14, Wd - 20);
-    if (ground[bx] === ground[bx + 1] && ground[bx] === ground[bx - 1] && ground[bx] === ground[bx + 2]) M.fill(bx, ground[bx] - 2, 2, 2);
+    const bx = ri(14, Wd - 20), gy = ground[bx];
+    // 바위 양옆 5칸까지 땅이 평평하고 다른 바위·벽이 없어야 함 (좁은 틈이 생겨 적이 갇히지 않게)
+    let ok = true;
+    for (let x = bx - 5; x <= bx + 6 && ok; x++) if (ground[x] !== gy || tAt(M, x, gy - 1) !== 0 || tAt(M, x, gy - 2) !== 0) ok = false;
+    // 적 무리 바로 옆에는 두지 않음
+    if (ok && info.groups.some(g => Math.abs(g.at[0] - bx) < 8 && Math.abs(g.at[1] - (gy - 1)) < 3)) ok = false;
+    if (ok) M.fill(bx, gy - 2, 2, 2);
   }
   // 땅 위 상자가 하나도 없으면 하나는 둠
   if (!info.chests.length) { const cx = Math.floor(Wd / 2); info.chests.push([cx, ground[cx] - 1]); }

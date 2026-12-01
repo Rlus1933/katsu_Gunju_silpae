@@ -159,6 +159,8 @@ const sfx = {
   shoot:  () => audio.tone(900, 0.06, { type: 'triangle', vol: 0.03, slide: -500 }),
   pet:    () => arp(['E5', 'G5'], 0.08, { type: 'sine', vol: 0.045, dur: 0.22 }),
   pinch:  () => audio.tone(900, 0.12, { type: 'square', vol: 0.03, slide: 500 }),
+  stretch: n => audio.tone(320 + n * 60, 0.06, { type: 'triangle', vol: 0.025, slide: 80 }),   // 볼이 늘어날 때 끼익
+  boing:  n => { audio.tone(220, 0.22 + n * 0.04, { type: 'sine', vol: 0.08, slide: 260 + n * 60 }); audio.tone(520, 0.12, { type: 'triangle', vol: 0.03, slide: -260 }); },  // 뽀잉
   clear:  () => arp(['A4', 'C5', 'E5', 'A5', 'E5', 'A5'], 0.09, { type: 'triangle', vol: 0.06, dur: 0.28 }),
   fail:   () => arp(['E4', 'D4', 'C4', 'A3'], 0.16, { type: 'triangle', vol: 0.06, dur: 0.4 }),
   whoosh: () => audio.noise(0.25, { vol: 0.05, freq: 800, sweep: 1600 }),
@@ -342,7 +344,16 @@ canvas.addEventListener('pointerdown', e => {
   audio.unlock();
   const r = canvas.getBoundingClientRect();
   handleTap((e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H);
+  if (state === 'hub' && world && world.jinView && world.jinView.pull) { try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ } }
 });
+// 진의 볼을 잡고 끌기 / 놓기
+canvas.addEventListener('pointermove', e => {
+  const v = state === 'hub' && world && world.jinView;
+  if (!v || !v.pull) return;
+  const r = canvas.getBoundingClientRect();
+  dragCheek((e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H);
+});
+for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, () => { const v = state === 'hub' && world && world.jinView; if (v && v.pull) releaseCheek(); });
 
 // 채팅창 열기/닫기
 function openChat() {
@@ -1141,6 +1152,8 @@ function updateHeuksu(h) {
   h.cd--; h.specCd--;
   // 미는 추운 곳에서 느려짐
   h.st.speed = heuksuStats(h.id).speed * (h.id === 'mi' && COLD_THEMES.includes(world.stage.theme) ? 0.8 : 1);
+  // 모든 흑수: 시간이 지나면 체력이 천천히 회복 (4초마다 1)
+  if (world.time % 240 === 0 && h.hp < h.maxHp) h.hp++;
   // 해: 싸우는 동안 체력이 조금씩 회복
   if (h.id === 'hae' && world.time % 120 === 0 && h.hp < h.maxHp) h.hp++;
   // 진: 여의주의 가호 (카츠에게 보호막)
@@ -2293,7 +2306,9 @@ const JIN_PARTS = {
   head:    { name: '머리 (삿갓)', verb: '쓰다듬기', expr: 'happy',     lines: ['...계속해도 된다.', '...삿갓 비뚤어진다.', '흥. ...손이 따뜻하군.', '...이번만이다.'] },
   horn:    { name: '뿔',          verb: '만지기',   expr: 'surprised', lines: ['뿔은... 예민하다.', '...간지럽다. 그만.', '!'] },
   eyes:    { name: '눈',          verb: '가리기',   expr: 'closed',    lines: ['...안 보인다.', '뭐 하는 거냐.', '...누군지 안다. {이름}.'] },
-  cheek:   { name: '볼',          verb: '꼬집기',   expr: 'pout', squish: 1, lines: ['...아프다.', '이게 무슨 짓이냐, {이름}.', '...너도 꼬집어 줄까.'],
+  cheek:   { name: '볼',          verb: '꼬집어 당기기', expr: 'pout', squish: 1, lines: ['...아프다.', '이게 무슨 짓이냐, {이름}.', '...너도 꼬집어 줄까.'],
+             mid: ['...늘어난다. 그만.', '(볼이 말랑하게 쭉 늘어났다.)', '으으... 놔라, {이름}.'],
+             big: ['아, 아프다! ...진짜로.', '(뽀잉! 볼이 제자리로 돌아오며 출렁였다.)', '...기억해 두겠다, {이름}.', '내 볼은 떡이 아니다.'],
              prank: '(진이 {이름}의 볼을 똑같이 꼬집었다. ...조금 더 세게.)' },
   whisker: { name: '수염',        verb: '당기기',   expr: 'pout',      lines: ['당기지 마라.', '...수염은 건드리지 마.', '(진이 수염을 홱 빼냈다.)'] },
   orb:     { name: '여의주',      verb: '만지기',   expr: 'happy',     lines: ['...소중한 거다. 조심해.', '빛나지? ...흥.', '너라면 만져도 된다.'] },
@@ -2312,7 +2327,7 @@ const JV_BTNS = [
 const jvBtnRect = i => ({ x: 206, y: 128 + i * 15, w: 104, h: 13 });
 
 function openJinView() {
-  world.jinView = { expr: null, exprT: 0, squish: 0, sel: 0, line: '...왜, {이름}.', fx: [] };
+  world.jinView = { expr: null, exprT: 0, squish: 0, sel: 0, line: '...왜, {이름}.', fx: [], pull: null, ox: 0, oy: 0, ovx: 0, ovy: 0, ax: 0, ay: 0 };
   sfx.tick();
 }
 // 화면 좌표를 진의 몸 기준 좌표로 바꿔서 어느 부위인지 판단
@@ -2333,10 +2348,10 @@ function jinPartAt(sx, sy) {
   return null;
 }
 // 한 부위를 누름: 반응 대사, 표정, 호감도, 가끔 장난과 답례 선물
-function pokeJin(part, sx, sy) {
+function pokeJin(part, sx, sy, power = 0) {
   const P = JIN_PARTS[part], v = world.jinView;
   const prank = P.prank && Math.random() < 0.25;
-  v.line = prank ? P.prank : pick(P.lines);
+  v.line = prank ? P.prank : pick(power >= 2 && P.big ? P.big : power >= 1 && P.mid ? P.mid : P.lines);
   v.expr = prank ? 'happy' : P.expr; v.exprT = 100;
   if (P.squish) v.squish = P.squish;
   for (let i = 0; i < 6; i++) v.fx.push({ x: sx, y: sy, vx: rand(-0.8, 0.8), vy: rand(-1, -0.2), life: 26, c: part === 'cheek' || part === 'whisker' ? '#ffb0a0' : '#bfe2f2' });
@@ -2349,14 +2364,27 @@ function pokeJin(part, sx, sy) {
 }
 function updateJinView() {
   const v = world.jinView;
+  if (!v.pull && v.exprT > 100) v.exprT = 100;
   if (v.exprT > 0 && --v.exprT === 0) v.expr = null;
-  v.squish *= 0.9;
+  if (!v.pull) v.squish *= 0.9;
   for (const p of v.fx) { p.x += p.vx; p.y += p.vy; p.life--; }
   v.fx = v.fx.filter(p => p.life > 0);
   const n = JIN_PART_ORDER.length;
   if (input.pressed('left')) { v.sel = (v.sel + n - 1) % n; sfx.tick(); }
   if (input.pressed('right')) { v.sel = (v.sel + 1) % n; sfx.tick(); }
-  if (input.pressed('ok') || input.pressed('interact')) pokeJin(JIN_PART_ORDER[v.sel], JV.cx, JV.base - 40);
+  // 볼이 출렁이는 용수철 움직임 (놓으면 반대로 튕겼다가 점점 잦아듦 → 찰진 느낌)
+  if (!v.pull) {
+    v.ovx += -0.32 * v.ox - 0.16 * v.ovx; v.ovy += -0.32 * v.oy - 0.16 * v.ovy;
+    v.ox += v.ovx; v.oy += v.ovy;
+    if (Math.hypot(v.ox, v.oy) < 0.02 && Math.hypot(v.ovx, v.ovy) < 0.02) { v.ox = v.oy = v.ovx = v.ovy = 0; }
+  }
+  if (input.pressed('ok') || input.pressed('interact')) {
+    const part = JIN_PART_ORDER[v.sel];
+    if (part === 'cheek') {          // 키보드: 볼을 꼬집어 살짝 당겼다 놓기
+      v.ax = HEUKSU.jin.w / 2 - 1.6; v.ay = -HEUKSU.jin.h / 2 + 1.4; v.ox = 0; v.oy = 0; v.ovx = 1.4; v.ovy = 0.5;
+      pokeJin('cheek', JV.cx + v.ax * JV.S, JV.base + v.ay * JV.S, 1); sfx.boing(1);
+    } else pokeJin(part, JV.cx, JV.base - 40);
+  }
   if (input.pressed('gift')) JV_BTNS[0].act();
   if (input.pressed('box')) JV_BTNS[1].act();
   if (input.pressed('back')) world.jinView = null;
@@ -2365,7 +2393,82 @@ function handleJinTap(lx, ly) {
   const i = JV_BTNS.findIndex((b, k) => { const r = jvBtnRect(k); return lx >= r.x && lx <= r.x + r.w && ly >= r.y && ly <= r.y + r.h; });
   if (i >= 0) { JV_BTNS[i].act(); return; }
   const part = jinPartAt(lx, ly);
+  if (part === 'cheek') { startCheek(lx, ly); return; }      // 볼은 꾹 잡고 끌어서 당길 수 있음
   if (part) { const k = JIN_PART_ORDER.indexOf(part); if (k >= 0) world.jinView.sel = k; pokeJin(part, lx, ly); }
+}
+/* ---------- 진의 볼 잡아당기기 ----------
+   볼을 누른 채 끌면 볼이 말랑하게 늘어나고, 놓으면 '뽀잉' 하고 출렁이며 돌아옴.
+   멀리 끌수록 잘 안 늘어나도록(고무줄처럼) 버티는 힘을 줌 */
+const CHEEK_MAX = 4.2;                 // 볼이 늘어날 수 있는 최대 길이 (진의 몸 기준 단위)
+function startCheek(lx, ly) {
+  const v = world.jinView, d = HEUKSU.jin;
+  v.sel = JIN_PART_ORDER.indexOf('cheek');
+  // 잡은 자리 (진의 몸 기준 좌표), 볼 범위 안으로 맞춤
+  // 눈을 가리지 않게 얼굴 가장자리·눈 아래쪽 볼살을 잡음
+  const lxl = (lx - JV.cx) / JV.S, eyeY = -d.h / 2 - 0.6;
+  v.ax = (lxl < 0 ? -1 : 1) * clamp(Math.abs(lxl), d.w / 2 - 1.9, d.w / 2 - 1.2);
+  v.ay = clamp((ly - JV.base) / JV.S, eyeY + 1.5, -Math.min(4.6, d.h * 0.37) - 0.5);
+  v.pull = { sx: lx, sy: ly, max: 0, step: 0 };
+  v.ox = v.oy = v.ovx = v.ovy = 0;
+  v.expr = 'pout'; v.exprT = 999;
+  sfx.pinch();
+}
+function dragCheek(lx, ly) {
+  const v = world.jinView, p = v.pull;
+  let dx = (lx - p.sx) / JV.S, dy = (ly - p.sy) / JV.S;
+  const len = Math.hypot(dx, dy);
+  if (len > 0) {
+    const k = CHEEK_MAX * (1 - Math.exp(-len / CHEEK_MAX)) / len;   // 많이 끌수록 덜 늘어남
+    dx *= k; dy *= k;
+  }
+  v.ox = dx; v.oy = dy;
+  const l2 = Math.hypot(dx, dy);
+  p.max = Math.max(p.max, l2);
+  v.squish = Math.min(0.35, l2 / 10);
+  v.expr = l2 > 2.6 ? 'closed' : 'pout'; v.exprT = 999;
+  const step = Math.floor(l2 / 1.2);                // 늘어날 때마다 끼익 소리
+  if (step > p.step) { sfx.stretch(step); }
+  p.step = step;
+}
+function releaseCheek() {
+  const v = world.jinView, p = v.pull;
+  v.pull = null;
+  const power = p.max < 0.8 ? 0 : p.max < 2.6 ? 1 : 2;
+  // 놓는 순간 반대쪽으로 튕기는 힘 (많이 당길수록 크게 출렁임)
+  v.ovx = -v.ox * 0.25; v.ovy = -v.oy * 0.25;
+  if (power === 0) { v.ovx = 0.9; v.ovy = 0.3; }      // 살짝 꼬집기만 해도 말랑하게 흔들림
+  const sx = JV.cx + v.ax * JV.S, sy = JV.base + v.ay * JV.S;
+  pokeJin('cheek', sx, sy, power);
+  v.squish = 0.6 + power * 0.3;
+  if (power) { sfx.boing(power); for (let i = 0; i < 4 + power * 3; i++) v.fx.push({ x: sx, y: sy, vx: rand(-1.4, 1.4), vy: rand(-1.4, 0.2), life: 26, c: '#bfe2f2' }); }
+}
+// 늘어난 볼 그리기 (진을 그린 다음 위에 덧그림, 진의 몸 기준 좌표)
+function drawCheekStretch(v) {
+  const len = Math.hypot(v.ox, v.oy);
+  if (len < 0.05 && !v.pull) return;
+  const ax = v.ax, ay = v.ay, tx = ax + v.ox, ty = ay + v.oy;
+  const r0 = 1.3, r1 = Math.max(0.85, 1.3 - len * 0.1);        // 뿌리는 넓고, 끝(꼬집은 곳)은 조금 좁게
+  const ang = Math.atan2(ty - ay, tx - ax), nx = -Math.sin(ang), ny = Math.cos(ang);
+  ctx.save(); ctx.translate(JV.cx, JV.base); ctx.scale(JV.S, JV.S);
+  // 말랑한 볼살: 두 원을 매끈하게 이은 모양
+  vPath(HK.body, () => {
+    ctx.moveTo(ax + nx * r0, ay + ny * r0);
+    ctx.quadraticCurveTo((ax + tx) / 2 + nx * r1 * 0.8, (ay + ty) / 2 + ny * r1 * 0.8, tx + nx * r1, ty + ny * r1);
+    ctx.arc(tx, ty, r1, ang + Math.PI / 2, ang - Math.PI / 2, true);
+    ctx.quadraticCurveTo((ax + tx) / 2 - nx * r1 * 0.8, (ay + ty) / 2 - ny * r1 * 0.8, ax - nx * r0, ay - ny * r0);
+    ctx.arc(ax, ay, r0, ang - Math.PI / 2, ang + Math.PI / 2, true);
+    ctx.closePath();
+  });
+  ctx.strokeStyle = 'rgba(191,226,242,0.22)'; ctx.lineWidth = 0.22; ctx.stroke();   // 볼살 윤곽 (어두운 몸과 구분)
+  vCircle('rgba(160,210,235,0.10)', tx - 0.3, ty - 0.4, r1 * 0.7);          // 끝에 은은한 광택
+  vCurve('rgba(0,0,0,0.25)', 0.25, ax + nx * r0 * 0.6, ay + ny * r0 * 0.6, (ax + tx) / 2, (ay + ty) / 2 + 0.3, tx - nx * r1 * 0.4, ty - ny * r1 * 0.4);   // 늘어난 주름
+  // 꼬집는 손가락 (당기는 동안만)
+  if (v.pull) {
+    vRound('#e8d6c4', tx - 0.9 + Math.cos(ang) * r1, ty - 1.9, 1.8, 1.4, 0.6);
+    vRound('#e8d6c4', tx - 0.9 + Math.cos(ang) * r1, ty + 0.5, 1.8, 1.4, 0.6);
+    vLine('#b8a08c', 0.2, [tx - 0.9 + Math.cos(ang) * r1, ty - 0.5, tx + 0.9 + Math.cos(ang) * r1, ty - 0.5]);
+  }
+  ctx.restore();
 }
 function drawJinView() {
   const v = world.jinView;
@@ -2378,6 +2481,7 @@ function drawJinView() {
   const d = HEUKSU.jin;
   drawHeuksu({ id: 'jin', face: 1, hurtT: 0, down: 0, atkFx: 0, expr: v.expr, squish: v.squish }, -d.w / 2, -d.h);
   ctx.restore();
+  drawCheekStretch(v);
   for (const p of v.fx) { ctx.globalAlpha = p.life / 26; px(p.x, p.y, 2, 2, p.c); }
   ctx.globalAlpha = 1;
   // 오른쪽: 이름, 호감도, 대사, 고른 부위, 버튼
@@ -2387,7 +2491,7 @@ function drawJinView() {
   frame(204, 47, 110, 36, '#f4eee0', '#2a2030');
   wrapText(fmt(v.line), 102, 7).slice(0, 3).forEach((l, i) => text(l, 208, 50 + i * 10, 7, '#2a2030', 'left', false));
   const sp = JIN_PARTS[JIN_PART_ORDER[v.sel]];
-  text('진을 직접 눌러 보세요', 206, 90, 7, '#9ad8ff');
+  text('진을 직접 눌러 보세요 (볼은 꾹 잡고 끌기)', 206, 90, 7, '#9ad8ff');
   text(`← → 고르기: ${sp.name} (${sp.verb}) · E`, 206, 102, 6.5, '#e8e0f0');
   text('머리·뿔·눈·볼·수염·여의주·목도리·꼬리', 206, 113, 6, '#8a7ca0');
   JV_BTNS.forEach((b, i) => { const r = jvBtnRect(i); frame(r.x, r.y, r.w, r.h, '#231a30', '#5a4a6e'); text(b.label, r.x + r.w / 2, r.y + 2.5, 7, '#ffffff', 'center', false); });
