@@ -931,7 +931,16 @@ function useUtil(h) {
     case 'chuk':
       if (!K.onGround) return '땅에 서 있을 때만 던져 올릴 수 있어요.';
       summonBeside(h); K.vy = -7.2; K.coyote = 0; K.jumpBuf = 0; world.shake = 3; sfx.boom(); sayLog(h, '...날아라.'); break;
-    case 'ja': world.scoutT = 1200; banner(`정찰: 이 구역의 적 ${world.enemies.filter(e => !e.dead).length}명`); sayLog(h, '찍찍, 다 보인다~'); break;
+    case 'ja': {   // 정찰: 20초 동안 미니맵에 모든 적 표시 + 자가 남은 적을 찾아다니며 처치
+      world.scoutT = 1200;
+      const left = world.enemies.filter(e => !e.dead).length;
+      banner(`정찰: 이 구역의 적 ${left}명`);
+      if (left) {
+        giveOrder(h, { type: 'hunt', filter: { pivot: { x: 0, y: 0 }, pick: 'nearest', range: 1e9 }, label: '정찰한 남은 적 사냥' });
+        sayLog(h, `찍찍, 다 보인다~ 남은 ${left}명, 내가 찾아가서 처리할게!`);
+      } else sayLog(h, '찍찍, 이 구역엔 적이 없어~');
+      break;
+    }
     case 'yu': world.cryT = 600; world.heuksu.forEach(m => burst(cxOf(m), cyOf(m), '#ff6a4a', 6, 1.2)); sfx.transform(); sayLog(h, '싸우자아아! 더 싸우자!'); break;
     case 'mi':
       if (K.hp >= K.maxHp) return '이미 체력이 가득해요.';
