@@ -1,7 +1,7 @@
 'use strict';
 /* =============================================================
    game.js — 게임 본체
-   카츠 이동, 흑수 AI, 적 AI, 전투, 화면 그리기, 진행 흐름
+   주인공 이동, 흑수 AI, 적 AI, 전투, 화면 그리기, 진행 흐름
    ============================================================= */
 
 /* ---------- 1. 캔버스 준비 ---------- */
@@ -236,7 +236,7 @@ let chatOpen = false;
 
 // 주인공 이름 정하기: 게임 속 대사와 페이지 왼쪽 위 제목에 함께 반영 (이름이 없으면 게임 제목 표시)
 function setHero(name) {
-  HERO = name || '카츠';
+  HERO = name || '주인공';
   document.getElementById('heroTitle').textContent = name || '대관원으로';
   document.getElementById('heroSub').textContent = name ? '흑수와 함께 대관원으로' : '흑수와 함께 군주가 되기까지';
 }
@@ -481,7 +481,7 @@ let state = 'title';        // title / intro / play / result / hub / gameover / 
 let paused = false;
 let tick = 0;
 let world = null;           // 지금 라운드(또는 휴식처)의 모든 것
-let katsu = null;           // 카츠 몸체
+let katsu = null;           // 주인공 몸체
 let stageSave = null;       // 라운드 시작 때의 저장 (다시 도전용)
 let screenT = 0;            // 지금 화면이 보인 시간
 let result = null;          // 라운드 결과 정보
@@ -598,7 +598,7 @@ function buildStage(idx, area = 0) {
     deco: makeDeco(S.theme, map.w * T, idx * 97 + 5 + area * 13),
   };
   katsu = createKatsu(info.start[0] * T, (info.start[1] + 1) * T - 12);
-  // 흑수 배치 (카츠 근처)
+  // 흑수 배치 (주인공 근처)
   save.team.forEach((id, i) => {
     const side = i % 2 ? 1 : -1;
     let x = katsu.x + side * (10 + Math.floor(i / 2) * 7);
@@ -794,7 +794,7 @@ function aggroGroup(e) {
   e.aggro = true;
   if (e.group >= 0) world.enemies.forEach(o => { if (o.group === e.group) o.aggro = true; });
 }
-// 카츠가 피해를 받음
+// 주인공이 피해를 받음
 function hurtKatsu(dmg, dir) {
   const K = katsu;
   if (K.inv > 0 || world.dying || world.won) return;
@@ -823,7 +823,7 @@ function hurtHeuksu(h, dmg, dir) {
   }
 }
 
-/* ---------- 14. 카츠 조작 ---------- */
+/* ---------- 14. 주인공 조작 ---------- */
 // 묘가 주인공을 업고 벽을 뛰어넘을 곳 찾기 (dir: -1 왼쪽, 1 오른쪽, 'up' 위층)
 function carryTarget(dir) {
   const K = katsu, kx = Math.floor(cxOf(K) / T), ky = Math.floor((K.y + K.h - 0.5) / T);
@@ -1153,13 +1153,13 @@ function nearestEnemyTo(x, y, range, f) {
   return best;
 }
 const enemiesNear = (x, y, r) => world.enemies.filter(m => !m.dead && m.spawnT <= 0 && Math.hypot(cxOf(m) - x, cyOf(m) - y) < r);
-// 따라갈 때 서는 자리 (카츠 뒤쪽에 줄지어)
+// 따라갈 때 서는 자리 (주인공 뒤쪽에 줄지어)
 function followSlot(h, tight) {
   const i = world.heuksu.indexOf(h);
   const K = katsu;
   const off = tight ? 12 + (i % 3) * 8 : 16 + (i % 6) * 10;
   let x = clamp(cxOf(K) - K.face * off, T + h.w, world.map.w * T - T - h.w);
-  if (solidAt(Math.floor(x / T), Math.floor((K.y + K.h - 4) / T))) x = cxOf(K);   // 자리가 벽 속이면 카츠 곁으로
+  if (solidAt(Math.floor(x / T), Math.floor((K.y + K.h - 4) / T))) x = cxOf(K);   // 자리가 벽 속이면 주인공 곁으로
   return { x, y: K.y + K.h };
 }
 
@@ -1223,7 +1223,7 @@ function updateHeuksu(h) {
   if (world.time % 240 === 0 && h.hp < h.maxHp) h.hp++;
   // 해: 싸우는 동안 체력이 조금씩 회복
   if (h.id === 'hae' && world.time % 120 === 0 && h.hp < h.maxHp) h.hp++;
-  // 진: 여의주의 가호 (카츠에게 보호막)
+  // 진: 여의주의 가호 (주인공에게 보호막)
   if (h.id === 'jin' && !katsu.shield && --h.orbT <= 0) {
     h.orbT = 900; katsu.shield = true;
     popText(cxOf(katsu), katsu.y - 10, '여의주의 가호', '#ffd84a', 6);
@@ -1703,7 +1703,7 @@ function updateEnemy(e) {
     if (e.dead) return;
   }
   const K = katsu;
-  // 아직 눈치채지 못한 적: 카츠나 흑수가 가까이 오면 덤벼듦
+  // 아직 눈치채지 못한 적: 주인공이나 흑수가 가까이 오면 덤벼듦
   if (!e.aggro) {
     const near = Math.hypot(cxOf(K) - cxOf(e), cyOf(K) - cyOf(e)) < 120 || world.heuksu.some(h => h.down <= 0 && Math.hypot(cxOf(h) - cxOf(e), cyOf(h) - cyOf(e)) < 70);
     if (near) aggroGroup(e);
@@ -1713,7 +1713,7 @@ function updateEnemy(e) {
       return;
     }
   }
-  // 상대 고르기: 가로막는 흑수가 있으면 흑수와 싸우고, 아니면 카츠를 노림
+  // 상대 고르기: 가로막는 흑수가 있으면 흑수와 싸우고, 아니면 주인공을 노림
   let tgt = K;
   let bestD = e.type === 'archer' ? 0 : 26;
   if (e.type !== 'assassin' && e.type !== 'boss') {
@@ -1784,7 +1784,7 @@ const ENEMY_AI = {
   },
   thief(e, d, tgt, dx, dy, dist) { walkAI(e, d, tgt, dx, dy, dist); },
   archer(e, d, tgt, dx, dy, dist) {
-    // 카츠를 우선으로 노림
+    // 주인공을 우선으로 노림
     const K = katsu;
     const kdx = cxOf(K) - cxOf(e), kdy = cyOf(K) - cyOf(e), kd = Math.hypot(kdx, kdy);
     e.face = Math.sign(kdx) || 1;
@@ -1820,7 +1820,7 @@ const ENEMY_AI = {
     walkAI(e, d, tgt, dx, dy, dist);
   },
   assassin(e, d) {
-    // 흑수가 가까우면 도망, 멀면 카츠에게 단검 던지기
+    // 흑수가 가까우면 도망, 멀면 주인공에게 단검 던지기
     const K = katsu;
     const threat = nearestHeuksuTo(cxOf(e), cyOf(e), 80);
     const kdx = cxOf(K) - cxOf(e), kdy = cyOf(K) - cyOf(e), kd = Math.hypot(kdx, kdy);
@@ -1956,7 +1956,7 @@ function updatePickups() {
   for (const p of world.pickups) {
     if (!fetching) p.life--;
     const d = Math.hypot(cxOf(K) - p.x, cyOf(K) - p.y);
-    if (d < 60) { p.x += (cxOf(K) - p.x) * 0.15; p.y += (cyOf(K) - p.y) * 0.15; }   // 카츠에게 끌려옴
+    if (d < 60) { p.x += (cxOf(K) - p.x) * 0.15; p.y += (cyOf(K) - p.y) * 0.15; }   // 주인공에게 끌려옴
     else { p.vy = Math.min(p.vy + GRAVITY, 4); p.vx *= 0.95; moveBody(p, false); }
     if (d < 8) { p.life = 0; collectPickup(p, K); }
   }
@@ -2017,7 +2017,7 @@ function updateStage() {
     spawnAt(info.spawns[wv.p], wv.list);
     if (world.waveIdx === 1 || world.waves[world.waveIdx - 1].t !== (world.waves[world.waveIdx - 2] || {}).t) banner('적이 몰려온다!');
   }
-  // 함정: 카츠가 지나가면 위층에서 적이 떨어짐
+  // 함정: 주인공이 지나가면 위층에서 적이 떨어짐
   (info.traps || []).forEach((tr, i) => {
     if (world.trapsDone[i] || katsu.y < tr.y * T) return;
     world.trapsDone[i] = true;
@@ -2940,7 +2940,7 @@ function update() {
   updatePickups();
   updateParticles();
   updateStage();
-  // 카메라가 카츠를 따라감
+  // 카메라가 주인공을 따라감
   const m = world.map;
   const tx = clamp(cxOf(katsu) - W / 2, 0, m.w * T - W), ty = clamp(cyOf(katsu) - H / 2 - 10, 0, m.h * T - H);
   world.cam.x += (tx - world.cam.x) * 0.12;

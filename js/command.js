@@ -204,7 +204,7 @@ function findStand(px, py, maxDown = 16) {
   }
   return null;
 }
-// 카츠 위쪽의 발 디딜 곳 찾기
+// 주인공 위쪽의 발 디딜 곳 찾기
 function findStandAbove(px, py) {
   const tx0 = Math.floor(px / T), ty0 = Math.floor(py / T);
   for (let up = 3; up < 16; up++) {

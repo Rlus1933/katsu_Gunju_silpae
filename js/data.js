@@ -14,8 +14,8 @@ const FONT = "'Do Hyeon', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
 
 /* ---------- 주인공 이름 ----------
    새로 시작할 때 1~6글자로 입력받음. 글 안의 {이름}, {이름는}, {이름가} 같은 자리에
-   입력한 이름과 받침에 맞는 조사가 들어감 (예: 카츠는 / 서준은) */
-let HERO = '카츠';
+   입력한 이름과 받침에 맞는 조사가 들어감 (예: 서준은 / 하루는) */
+let HERO = '주인공';
 function hasBatchim(word) {
   const c = word.charCodeAt(word.length - 1);
   if (c < 0xAC00 || c > 0xD7A3) return false;          // 한글이 아니면 받침 없음으로 처리
@@ -96,7 +96,7 @@ const RECRUIT_ORDER = ['jin', 'sul', 'chuk', 'myo', 'ja', 'o', 'yu', 'mi', 'sa',
 // 추운 곳 (미가 느려짐)
 const COLD_THEMES = ['forest', 'moat', 'rampart'];
 
-// 흑수가 명령에 대답하는 말. 진은 과묵하지만 카츠를 진심으로 위하는 오랜 벗
+// 흑수가 명령에 대답하는 말. 진은 과묵하지만 주인공을 진심으로 위하는 오랜 벗
 const LINES = {
   jin:  { hold: ['맡겨라.', '...여긴 내가 막는다.', '한 놈도 못 지나가.'], hunt: ['간다.', '금방 끝내지.', '...태운다.'], follow: ['네 등 뒤는 내가 본다.', '...그래, 같이 가.'], wait: ['...알았다.'], free: ['내 방식대로 하지.'], guard: ['너한테 손끝 하나 못 대게 하마.'], praise: ['새삼스럽긴.', '...흥, 당연하지.', '너랑 나 사이에 그런 말은 필요 없어.'], call: ['왜.', '...듣고 있다.'] },
   sul:  { hold: ['컹! 지킨다!'], hunt: ['냄새 맡았어요!'], follow: ['주인 곁이 제일 좋아요.'], wait: ['앉아서 기다릴게요.'], free: ['물어뜯을게요!'], guard: ['주인 곁은 제가 지켜요!'], praise: ['꼬리가 멈추질 않아요!'], call: ['네, 주인!'] },
@@ -163,7 +163,7 @@ function makeMap(w, h) {
 
 /* ---------- 13개 라운드 ----------
    각 라운드는 build(M)로 맵을 만들고, 아래 정보를 돌려줌 (좌표는 모두 타일 단위)
-   start: 카츠 시작 위치 / exit: 출구 위치
+   start: 주인공 시작 위치 / exit: 출구 위치
    groups: 맵 곳곳에 숨어 있는 적 무리 (가까이 가면 덤벼듦)
    waves: 시간에 따라 몰려오는 적 (t: 시작 후 몇 프레임 뒤, p: 등장 위치)
    zones: 이 맵에서만 쓰는 구역 이름 (채팅에서 "1번 굴" 처럼 부를 수 있음)
@@ -373,7 +373,7 @@ const STAGES = [
           { at: [24, 75], list: ['bat', 'bat', 'thief'] },
           { at: [40, 86], list: ['shield', 'spear', 'slime'] },
         ],
-        // 카츠가 지나가면 위층에서 적이 떨어지는 함정
+        // 주인공이 지나가면 위층에서 적이 떨어지는 함정
         traps: [
           { y: 32, p: [30, 20], list: ['thief', 'slime'] },
           { y: 54, p: [40, 42], list: ['thief', 'thief', 'spear'] },
