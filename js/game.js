@@ -442,7 +442,7 @@ function chatLog(who, msg, color = '#fff') {
 const SAVE_KEY = 'katsu-save-v2';
 function defaultSave() {
   return {
-    name: '', stage: 0, area: 0, inHub: false, rank: 0, roundCmd: 0, hwan: 4, gold: 30,
+    name: '', stage: 0, area: 0, inHub: false, rank: 0, roundCmd: 0, hwan: 4, gold: 30, armor: {}, htonic: {},
     team: ['jin'], lv: { jin: { hp: 0, atk: 0, spd: 0 } }, equip: {}, items: [], gifts: {}, keepsakes: [],
     jin: { aff: 10 }, xp: {}, skill: {}, relics: [], tonic: 0, cmdCount: 0, kills: 0, time: 0, wins: 0,
   };
@@ -466,10 +466,24 @@ const SHOP_ITEMS = [
   { id: 'seal',   kind: 'katsu',  name: '주인의 인장',     desc: '모든 흑수 공격력 +10%', price: 120 },
   { id: 'bell',   kind: 'katsu',  name: '은방울',          desc: '명령을 받은 흑수가 5초 동안 빨라짐', price: 80 },
   { id: 'charm',  kind: 'katsu',  name: '호신 부적',       desc: '{이름가} 공격을 30% 확률로 막아냄', price: 90 },
-  { id: 'claw',   kind: 'weapon', name: '날 세운 쇠발톱',  desc: '장착한 흑수 공격력 +2', price: 70 },
-  { id: 'cord',   kind: 'weapon', name: '붉은 매듭 끈',    desc: '장착한 흑수 공격 속도 +25%', price: 70 },
-  { id: 'ring',   kind: 'weapon', name: '묵직한 쇠고리',   desc: '장착한 흑수 체력 +10', price: 60 },
-  { id: 'mask',   kind: 'weapon', name: '검은 탈',         desc: '장착한 흑수가 상성 적에게 피해 3배', price: 100 },
+  // 흑수 무기 (흑수마다 무기 칸 1개) — gear: atk 공격력 +, spd 공격 속도 배율(작을수록 빠름), weak 상성 배율
+  { id: 'claw',   kind: 'weapon', name: '날 세운 쇠발톱',  desc: '공격력 +2', price: 70,  gear: { atk: 2 } },
+  { id: 'cord',   kind: 'weapon', name: '붉은 매듭 끈',    desc: '공격 속도 +25%', price: 70, gear: { cd: 0.8 } },
+  { id: 'mask',   kind: 'weapon', name: '검은 탈',         desc: '상성 좋은 적에게 피해 3배', price: 100, gear: { weak: 3 } },
+  { id: 'blade',  kind: 'weapon', name: '흑철 비수',       desc: '공격력 +4', price: 160, gear: { atk: 4 } },
+  { id: 'sickle', kind: 'weapon', name: '사슬 낫',         desc: '공격력 +3, 공격 속도 +15%', price: 230, gear: { atk: 3, cd: 0.87 } },
+  { id: 'fang',   kind: 'weapon', name: '용니 칼날',       desc: '공격력 +6, 공격 속도 +10%', price: 380, gear: { atk: 6, cd: 0.9 } },
+  // 흑수 방어구 (흑수마다 방어구 칸 1개) — gear: hp 체력 +, def 받는 피해 배율, move 이동 속도 배율, regen 회복 배율
+  { id: 'ring',   kind: 'armor',  name: '묵직한 쇠고리',   desc: '체력 +10', price: 60, gear: { hp: 10 } },
+  { id: 'quilt',  kind: 'armor',  name: '누빈 흑포',       desc: '받는 피해 -15%', price: 90, gear: { def: 0.85 } },
+  { id: 'cloak',  kind: 'armor',  name: '그림자 망토',     desc: '이동 속도 +15%', price: 90, gear: { move: 1.15 } },
+  { id: 'herb',   kind: 'armor',  name: '약초 주머니',     desc: '체력 자동 회복 3배 빠름', price: 110, gear: { regen: 3 } },
+  { id: 'mail',   kind: 'armor',  name: '사슬 속갑',       desc: '체력 +18, 받는 피해 -10%', price: 210, gear: { hp: 18, def: 0.9 } },
+  { id: 'lamellar', kind: 'armor', name: '흑철 찰갑',      desc: '체력 +28, 받는 피해 -20%', price: 400, gear: { hp: 28, def: 0.8 } },
+  // 흑수 수련 (여러 번 살 수 있음)
+  { id: 'book',   kind: 'xp',     name: '흑수 수련서',     desc: '고른 흑수 경험치 +8', price: 60 },
+  { id: 'htonic', kind: 'htonic', name: '흑수 보약',       desc: '고른 흑수 최대 체력 +3 (흑수마다 3번)', price: 80 },
+  { id: 'hwanpack', kind: 'hwan', name: '흑수환 꾸러미',   desc: '흑수환 3개', price: 150 },
   { id: 'jerky',  kind: 'gift',   name: '말린 고기',       desc: '진에게 주는 선물 · 호감도 +6', price: 15, aff: 6 },
   { id: 'tea',    kind: 'gift',   name: '따뜻한 보리차',   desc: '진에게 주는 선물 · 호감도 +8', price: 20, aff: 8 },
   { id: 'whet',   kind: 'gift',   name: '좋은 숫돌',       desc: '진에게 주는 선물 · 호감도 +12', price: 35, aff: 12 },
@@ -491,19 +505,34 @@ let nextId = 1;
 const titleMenu = { sel: 0 };
 
 /* ---------- 9. 흑수 능력치 계산 ---------- */
+// 흑수 한 명의 장비 (무기 칸, 방어구 칸). 예전 저장의 '쇠고리'는 무기 칸 → 방어구 칸으로 옮김
+function gearOf(id) {
+  if (!save.armor) save.armor = {};
+  const w = itemById(save.equip[id]);
+  if (w && w.kind === 'armor') { if (!save.armor[id]) save.armor[id] = w.id; delete save.equip[id]; }
+  return [itemById(save.equip[id]), itemById(save.armor[id])].filter(Boolean);
+}
 function heuksuStats(id) {
   const d = HEUKSU[id];
   const lv = save.lv[id] || { hp: 0, atk: 0, spd: 0 };
-  const eq = save.equip[id];
   const L = heuksuLevel(id), SK = skillLv(id);
+  // 장비 효과 합치기
+  const g = { atk: 0, cd: 1, weak: 2, hp: 0, def: 1, move: 1, regen: 1 };
+  for (const it of gearOf(id)) {
+    const e = it.gear || {};
+    g.atk += e.atk || 0; g.hp += e.hp || 0;
+    g.cd *= e.cd || 1; g.def *= e.def || 1; g.move *= e.move || 1; g.regen *= e.regen || 1;
+    if (e.weak) g.weak = Math.max(g.weak, e.weak);
+  }
   let dmgMul = (1 + lv.atk * 0.25) * (1 + save.rank * 0.05) * (hasItem('seal') ? 1.1 : 1) * (1 + L * 0.06) * (1 + SK * 0.06);
   return {
-    maxHp: d.hp + lv.hp * 4 + (eq === 'ring' ? 10 : 0) + L * 2,
-    dmg: d.dmg * dmgMul + (eq === 'claw' ? 2 : 0),
-    speed: d.speed * (1 + lv.spd * 0.08),
-    cd: Math.round(d.cd * (eq === 'cord' ? 0.8 : 1) * (hasRelic('cord2') ? 0.88 : 1)),
-    weakMul: eq === 'mask' ? 3 : 2,
-    armor: d.armor * (hasRelic('scale') ? 0.85 : 1),
+    maxHp: d.hp + lv.hp * 4 + g.hp + L * 2 + ((save.htonic || {})[id] || 0) * 3,
+    dmg: d.dmg * dmgMul + g.atk,
+    speed: d.speed * (1 + lv.spd * 0.08) * g.move,
+    cd: Math.round(d.cd * g.cd * (hasRelic('cord2') ? 0.88 : 1)),
+    weakMul: g.weak,
+    regen: g.regen,
+    armor: d.armor * (hasRelic('scale') ? 0.85 : 1) * g.def,
     skillCd: 1 - SK * 0.18,                       // 비전 수련: 기술 대기시간 감소
   };
 }
@@ -1314,7 +1343,7 @@ function updateHeuksu(h) {
   // 미는 추운 곳에서 느려짐
   h.st.speed = heuksuStats(h.id).speed * (h.id === 'mi' && COLD_THEMES.includes(world.stage.theme) ? 0.8 : 1);
   // 모든 흑수: 시간이 지나면 체력이 천천히 회복 (4초마다 1)
-  if (world.time % 240 === 0 && h.hp < h.maxHp) h.hp++;
+  if (world.time % Math.round(240 / (h.st.regen || 1)) === 0 && h.hp < h.maxHp) h.hp++;
   // 해: 싸우는 동안 체력이 조금씩 회복
   if (h.id === 'hae' && world.time % 120 === 0 && h.hp < h.maxHp) h.hp++;
   // 진: 여의주의 가호 (주인공에게 보호막)
@@ -2419,7 +2448,7 @@ function openShopMenu() {
   openMenu({
     title: '떠돌이 상인의 잡화점', sub: '"골드만 있으면 뭐든 팔지. 흑수환 시술은 옆집 시술소에서 받게."',
     items: [
-      { label: '물건 사기', sub: '무기 · 장신구 · 보약 · 선물', act: openBuyMenu },
+      { label: '물건 사기', sub: '흑수 무기 · 방어구 · 수련 · 장신구 · 선물', act: openBuyMenu },
       { label: '유물 보관함', sub: `찾은 유물 ${(save.relics || []).length} / ${RELICS.length}`, act: openRelicBox },
       { label: '나가기', act: closeMenu },
     ],
@@ -2473,40 +2502,84 @@ function openTrainOne(id) {
   const all = () => make().concat([skillItem(), { label: '돌아가기', act: closeMenu }]);
   openMenu({ title: `${heuksuName(id)}  Lv${heuksuLevel(id)}`, sub: HEUKSU[id].skill, items: all() });
 }
+// 물건 사기: 종류별로 나눠 보여 줌
+const SHOP_CATS = [
+  { kind: 'weapon', name: '흑수 무기',      sub: '흑수마다 무기 1개씩 장착 (같은 흑수에게 같은 물건은 안 돼요)' },
+  { kind: 'armor',  name: '흑수 방어구',    sub: '흑수마다 방어구 1개씩 장착' },
+  { kind: 'train',  name: '흑수 수련·보약', sub: '수련서 · 흑수 보약 · 흑수환 꾸러미' },
+  { kind: 'katsu',  name: '{이름}의 장신구·보약', sub: '{이름}에게 붙는 효과 (장신구는 하나씩, 보약은 3번까지)' },
+  { kind: 'gift',   name: '진에게 줄 선물', sub: '진의 호감도가 올라요' },
+];
+const catOf = i => ['xp', 'htonic', 'hwan'].includes(i.kind) ? 'train' : i.kind === 'tonic' ? 'katsu' : i.kind;
+// 장비 칸: 무기는 equip, 방어구는 armor
+const slotOf = i => i.kind === 'armor' ? (save.armor || (save.armor = {})) : save.equip;
 function openBuyMenu() {
-  // 무기는 한 흑수만 장착할 수 있음: 누군가 장착 중이면 상점에서 사라짐 (그 흑수가 다른 무기로 바꾸면 다시 나옴)
-  const equippedBy = id => save.team.find(h => save.equip[h] === id);
-  const soldOut = i => (i.kind === 'katsu' && hasItem(i.id)) || (i.kind === 'tonic' && (save.tonic || 0) >= 3) || (i.kind === 'weapon' && equippedBy(i.id));
-  const stock = SHOP_ITEMS.filter(i => !soldOut(i));
-  const make = () => stock.filter(i => !soldOut(i)).map(i => ({
-    icon: i.kind === 'gift' ? null : i.id,
-    label: `${i.name}  (골드 ${i.price})`, sub: i.desc + (i.kind === 'gift' && save.gifts[i.id] ? ` · 가진 개수 ${save.gifts[i.id]}` : ''),
-    act: () => {
-      if ((save.gold || 0) < i.price) { toast('골드가 모자라요.', '#ff9a9a'); return; }
-      if (i.kind === 'weapon') { openEquipMenu(i); return; }
-      save.gold -= i.price; sfx.coin();
-      if (i.kind === 'katsu') { save.items.push(i.id); toast(`${i.name}을(를) 샀어요.`); }
-      if (i.kind === 'gift') { save.gifts[i.id] = (save.gifts[i.id] || 0) + 1; toast(`${i.name}을(를) 샀어요. 진에게 줄 수 있어요.`); }
-      if (i.kind === 'tonic') { save.tonic = (save.tonic || 0) + 1; toast(`보약을 마셨어요. 최대 체력 +2 (${save.tonic}/3)`); }
-      menu.items = make().concat([{ label: '돌아가기', act: closeMenu }]);
-      writeSave();
-    },
-  }));
-  openMenu({ title: '물건 사기', sub: '무기는 흑수 한 명에게 장착해요', items: make().concat([{ label: '돌아가기', act: closeMenu }]) });
-}
-function openEquipMenu(item) {
+  save.team.forEach(gearOf);                         // 예전 저장 정리
   openMenu({
-    title: `${item.name} 장착`, sub: '누구에게 줄까요? (무기는 한 흑수만 · 원래 무기는 상점으로)',
-    items: save.team.map(id => ({
-      label: heuksuName(id), sub: save.equip[id] ? `지금: ${itemById(save.equip[id]).name}` : '무기 없음', color: HEUKSU[id].accent,
-      disabled: save.equip[id] === item.id,
+    title: '물건 사기', sub: `골드 ${save.gold || 0} · 무엇을 살까요?`,
+    items: SHOP_CATS.map(c => ({ label: c.name, sub: c.sub, act: () => openShopCat(c) })).concat([{ label: '돌아가기', act: closeMenu }]),
+  });
+}
+function openShopCat(cat) {
+  // 다 팔린 물건: 주인공 장신구(이미 있음), 보약 3번, 모든 흑수가 이미 장착한 장비
+  const soldOut = i => (i.kind === 'katsu' && hasItem(i.id)) || (i.kind === 'tonic' && (save.tonic || 0) >= 3)
+    || ((i.kind === 'weapon' || i.kind === 'armor') && save.team.every(h => slotOf(i)[h] === i.id))
+    || (i.kind === 'htonic' && save.team.every(h => ((save.htonic || {})[h] || 0) >= 3));
+  const make = () => SHOP_ITEMS.filter(i => catOf(i) === cat.kind && !soldOut(i)).map(i => {
+    const gear = i.kind === 'weapon' || i.kind === 'armor';
+    const owners = gear ? save.team.filter(h => slotOf(i)[h] === i.id).length : 0;
+    return {
+      icon: i.kind === 'gift' ? null : i.id === 'hwanpack' ? 'hwan' : i.id,
+      label: `${i.name}  (골드 ${i.price})`,
+      sub: i.desc + (gear && owners ? ` · 장착 ${owners}/${save.team.length}` : '') + (i.kind === 'gift' && save.gifts[i.id] ? ` · 가진 개수 ${save.gifts[i.id]}` : ''),
       act: () => {
-        if (save.team.some(h => save.equip[h] === item.id)) { toast('이미 다른 흑수가 장착하고 있어요.', '#ff9a9a'); return; }   // 중복 장착 막기
-        if ((save.gold || 0) < item.price) { toast('골드가 모자라요.', '#ff9a9a'); return; }
-        save.gold -= item.price; save.equip[id] = item.id; sfx.coin();
-        closeMenu(); toast(`${heuksuName(id)}에게 ${item.name}을(를) 장착했어요.`); writeSave();
+        if ((save.gold || 0) < i.price) { toast('골드가 모자라요.', '#ff9a9a'); return; }
+        if (gear || i.kind === 'xp' || i.kind === 'htonic') { openEquipMenu(i); return; }
+        save.gold -= i.price; sfx.coin();
+        if (i.kind === 'katsu') { save.items.push(i.id); toast(`${i.name}을(를) 샀어요.`); }
+        if (i.kind === 'gift') { save.gifts[i.id] = (save.gifts[i.id] || 0) + 1; toast(`${i.name}을(를) 샀어요. 진에게 줄 수 있어요.`); }
+        if (i.kind === 'tonic') { save.tonic = (save.tonic || 0) + 1; toast(`보약을 마셨어요. 최대 체력 +2 (${save.tonic}/3)`); }
+        if (i.kind === 'hwan') { save.hwan += 3; toast('흑수환 3개를 샀어요.'); }
+        m.refresh();
+        writeSave();
       },
-    })).concat([{ label: '취소', act: closeMenu }]),
+    };
+  });
+  const build = () => { const it = make(); return (it.length ? it : [{ label: '다 팔렸어요', disabled: true, act: () => {} }]).concat([{ label: '돌아가기', act: closeMenu }]); };
+  const m = { title: fmt(cat.name), sub: fmt(cat.sub), items: build() };
+  m.refresh = () => { m.items = build(); m.sel = Math.min(m.sel, m.items.length - 1); };   // 산 뒤 목록 새로 고침
+  openMenu(m);
+}
+// 흑수를 골라 장착하거나(무기·방어구), 수련서·흑수 보약을 씀
+function openEquipMenu(item) {
+  const gear = item.kind === 'weapon' || item.kind === 'armor';
+  const slotName = item.kind === 'armor' ? '방어구' : '무기';
+  const lines = id => {
+    if (item.kind === 'xp') return `Lv${heuksuLevel(id)} · 경험치 ${(save.xp || {})[id] || 0}`;
+    if (item.kind === 'htonic') return `흑수 보약 ${((save.htonic || {})[id] || 0)}/3`;
+    const cur = itemById(slotOf(item)[id]);
+    return cur ? `지금 ${slotName}: ${cur.name} (${cur.desc})` : `${slotName} 없음`;
+  };
+  openMenu({
+    title: `${item.name}  (골드 ${item.price})`, sub: gear ? `누구에게 장착할까요? 원래 ${slotName}는 버려져요` : '누구에게 쓸까요?',
+    items: save.team.map(id => ({
+      label: heuksuName(id), sub: lines(id), color: HEUKSU[id].accent,
+      disabled: (gear && slotOf(item)[id] === item.id) || (item.kind === 'htonic' && ((save.htonic || {})[id] || 0) >= 3),
+      act: () => {
+        if (gear && slotOf(item)[id] === item.id) { toast('이미 같은 물건을 장착하고 있어요.', '#ff9a9a'); return; }   // 같은 흑수 중복 장착 막기
+        if (item.kind === 'htonic' && ((save.htonic || {})[id] || 0) >= 3) { toast('이 흑수는 보약을 이미 3번 먹었어요.', '#ff9a9a'); return; }
+        if ((save.gold || 0) < item.price) { toast('골드가 모자라요.', '#ff9a9a'); return; }
+        save.gold -= item.price; sfx.coin();
+        if (gear) { slotOf(item)[id] = item.id; toast(`${heuksuName(id)}에게 ${item.name}을(를) 장착했어요.`); }
+        if (item.kind === 'xp') { const h = world.heuksu.find(q => q.id === id) || { id, x: 0, y: 0, w: 0, h: 0 }; gainXp(h, 8); toast(`${heuksuName(id)}의 경험치 +8 (Lv${heuksuLevel(id)})`); }
+        if (item.kind === 'htonic') { if (!save.htonic) save.htonic = {}; save.htonic[id] = (save.htonic[id] || 0) + 1; toast(`${heuksuName(id)}의 최대 체력 +3 (${save.htonic[id]}/3)`); }
+        // 휴식처의 흑수 능력치도 바로 새로 계산
+        world.heuksu.forEach(h => { if (h.id === id) { h.st = heuksuStats(id); h.maxHp = h.st.maxHp; h.hp = h.maxHp; } });
+        writeSave();
+        const t = menu.toast; closeMenu();                       // 물건 목록으로 돌아가서 새로 고침
+        if (menu) { if (menu.refresh) menu.refresh(); menu.toast = t; }
+      },
+    })).concat([{ label: '돌아가기', act: closeMenu }]),
   });
 }
 
@@ -2832,6 +2905,39 @@ function drawGiftIcon(id, cx, cy, s) {
     case 'cord':  vCurve('#a23a3c', 1, -5, 2, 0, -6, 5, 2); vCircle('#c8504a', 0, -1.5, 1.4); break;
     case 'ring':  ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.strokeStyle = '#8d8f98'; ctx.lineWidth = 1.6; ctx.stroke(); break;
     case 'mask':  vPath('#1e1b22', () => ctx.ellipse(0, 0, 4.5, 5.5, 0, 0, Math.PI * 2)); vPath('#c8504a', () => ctx.ellipse(-1.8, -1, 0.9, 0.6, 0, 0, Math.PI * 2)); vPath('#c8504a', () => ctx.ellipse(1.8, -1, 0.9, 0.6, 0, 0, Math.PI * 2)); break;
+    // ----- 새 무기 -----
+    case 'blade':   // 흑철 비수: 검은 칼날 + 붉은 손잡이 끈
+      vPath('#3a3640', () => { ctx.moveTo(-1, 3); ctx.lineTo(1, 3); ctx.lineTo(0.6, -5.5); ctx.lineTo(0, -6.5); ctx.lineTo(-0.6, -5.5); ctx.closePath(); });
+      vLine('#8d8f98', 0.3, [0, 2.5, 0, -5.6]); vLine('#5a4634', 1.6, [-2.4, 3.2, 2.4, 3.2]); vLine('#a23a3c', 1.2, [0, 3.6, 0, 6]); break;
+    case 'sickle':  // 사슬 낫: 휜 칼날 + 사슬
+      vCurve('#a9adb5', 1.4, -1, -2, 2, -6, 5, -3); vLine('#5a4634', 1, [-1, -2, -2, 3]);
+      for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(-2.5 - k * 0.6, 4 + k * 0.9, 0.55, 0, Math.PI * 2); ctx.strokeStyle = '#8d8f98'; ctx.lineWidth = 0.35; ctx.stroke(); } break;
+    case 'fang':    // 용니 칼날: 하늘빛이 도는 휜 이빨 칼
+      vPath('#dfe6ea', () => { ctx.moveTo(-2, 4); ctx.quadraticCurveTo(-3, -2, 2, -6.5); ctx.quadraticCurveTo(0, -1, 1.2, 4); ctx.closePath(); });
+      vCurve('#7fb4d2', 0.4, -1.2, 3, -1.6, -1.5, 1.4, -5); vRound('#2a2430', -2.6, 3.6, 4.6, 2.2, 0.6); break;
+    // ----- 방어구 -----
+    case 'quilt':   // 누빈 흑포: 누빔 선이 있는 검은 천 조끼
+      vRound('#2a2630', -4.5, -4.5, 9, 9.5, 1.6);
+      for (let k = -2; k <= 2; k += 2) vLine('#4a4552', 0.35, [k, -4, k, 4.6]);
+      vLine('#4a4552', 0.35, [-4, 0, 4, 0]); vPath('#120c18', () => { ctx.moveTo(-1.5, -4.5); ctx.lineTo(1.5, -4.5); ctx.lineTo(0, -1.8); ctx.closePath(); }); break;
+    case 'cloak':   // 그림자 망토: 펄럭이는 검보라 망토
+      vPath('#2e2540', () => { ctx.moveTo(-2, -5); ctx.lineTo(2, -5); ctx.quadraticCurveTo(5.5, 0, 4.5, 5.5); ctx.lineTo(-4.5, 5.5); ctx.quadraticCurveTo(-5.5, 0, -2, -5); ctx.closePath(); });
+      vLine('#6a5a8a', 0.4, [-1, -3.5, -2.5, 5]); vCircle('#c8a050', 0, -4.6, 0.8); break;
+    case 'herb':    // 약초 주머니: 초록 잎이 삐져나온 천 주머니
+      vPath('#7a8a4a', () => ctx.ellipse(-1.5, -4, 1.2, 2.4, -0.6, 0, Math.PI * 2)); vPath('#9aa85a', () => ctx.ellipse(1.5, -4.2, 1.1, 2.2, 0.6, 0, Math.PI * 2));
+      vRound('#8a7258', -4, -2.5, 8, 8, 3); vLine('#5a4634', 0.6, [-3, -1.5, 3, -1.5]); break;
+    case 'mail':    // 사슬 속갑: 쇠고리를 엮은 조끼
+      vRound('#5a5d66', -4.5, -4.5, 9, 9.5, 1.6);
+      for (let y = -3.5; y < 4.5; y += 1.6) for (let x = -3.5 + ((y + 3.5) / 1.6 % 2) * 0.8; x < 4; x += 1.6) { ctx.beginPath(); ctx.arc(x, y, 0.55, 0, Math.PI * 2); ctx.strokeStyle = '#a9adb5'; ctx.lineWidth = 0.25; ctx.stroke(); }
+      break;
+    case 'lamellar': // 흑철 찰갑: 검은 쇠 비늘 조각을 겹친 갑옷 + 붉은 끈
+      vRound('#24222a', -5, -5, 10, 10.5, 1.8);
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) vRound(r % 2 ? '#3a3842' : '#45434d', -4.4 + c * 2.2 + (r % 2) * 0.6, -4.2 + r * 2.4, 1.8, 2.1, 0.4);
+      vLine('#a23a3c', 0.6, [-5, -0.4, 5, -0.4]); break;
+    case 'htonic':  // 흑수 보약: 검은 약사발 + 보랏빛 김
+      vPath('#2a2430', () => { ctx.moveTo(-5, -1); ctx.lineTo(5, -1); ctx.quadraticCurveTo(4.5, 4.5, 0, 4.5); ctx.quadraticCurveTo(-4.5, 4.5, -5, -1); ctx.closePath(); });
+      vRound('#6a3aa0', -4.4, -1.6, 8.8, 1.4, 0.6);
+      vCurve('rgba(200,154,255,0.7)', 0.5, -1.5, -2.5, -2.5, -4.5, -1, -6.5); vCurve('rgba(200,154,255,0.7)', 0.5, 1.5, -2.5, 2.5, -4.5, 1, -6.5); break;
     default:
       if (id && id.startsWith('relic:')) {   // 유물: 빛나는 노리개 모양
         const R = RELICS.find(r => 'relic:' + r.id === id);
@@ -3886,7 +3992,7 @@ function drawMenu() {
   text(m.title, 36, 16, 11, '#ffe8a0');
   if (m.sub) text(m.sub, 36, 31, 6.5, '#b8aacb', 'left', false);
   text('✕', 284, 14, 9, '#a89cb8', 'center', false);
-  drawCurrency(196, 18);
+  drawCurrency(178, 18);
   const rows = menuRows();
   rows.forEach(r => {
     const it = m.items[r.i], sel = r.i === m.sel;
