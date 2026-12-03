@@ -164,6 +164,7 @@ const sfx = {
   clear:  () => arp(['A4', 'C5', 'E5', 'A5', 'E5', 'A5'], 0.09, { type: 'triangle', vol: 0.06, dur: 0.28 }),
   fail:   () => arp(['E4', 'D4', 'C4', 'A3'], 0.16, { type: 'triangle', vol: 0.06, dur: 0.4 }),
   whoosh: () => audio.noise(0.25, { vol: 0.05, freq: 800, sweep: 1600 }),
+  hoof:   () => audio.noise(0.04, { vol: 0.03, freq: 500, filter: 'lowpass' }),   // 따각 (말발굽)
 };
 
 /* ----- 배경 음악: 장면마다 다른 동양풍 5음계 곡을 반복 연주 -----
@@ -721,6 +722,8 @@ function makeMinimap() {
 function burst(x, y, color, n, spd) {
   for (let i = 0; i < n; i++) world.parts.push({ x, y, vx: rand(-spd, spd), vy: rand(-spd * 1.2, spd * 0.4), life: rand(18, 32), max: 32, color, size: Math.random() < 0.5 ? 1 : 2, grav: 0.12 });
 }
+// 발밑에서 피어오르는 흙먼지 (착지, 말발굽)
+function dust(x, y, n = 6) { for (let i = 0; i < n; i++) world.parts.push({ x: x + rand(-3, 3), y: y - rand(0, 2), vx: rand(-0.7, 0.7), vy: rand(-0.6, -0.1), life: rand(12, 22), max: 22, color: '#8a7e6c', size: 1.5, grav: 0.02 }); }
 function smoke(x, y) { for (let i = 0; i < 10; i++) world.parts.push({ x: x + rand(-5, 5), y: y + rand(-6, 4), vx: rand(-0.4, 0.4), vy: rand(-0.6, -0.1), life: rand(20, 34), max: 34, color: '#2a2234', size: 2, grav: 0 }); }
 function popText(x, y, str, color, size = 7) { world.texts.push({ x, y, str, color, life: 40, size }); }
 function banner(str) { world.banner = { text: str, t: 160 }; }
@@ -984,6 +987,94 @@ function syncRide() {
   const o = world.ride.h;
   if (o.down > 0 || world.carry) { dismount(); return; }
   o.x = cxOf(katsu) - o.w / 2; o.y = katsu.y + katsu.h - o.h; o.vx = katsu.vx; o.vy = 0; o.face = katsu.face;
+  // 달리는 박자: 빠를수록 다리가 빨리 움직임
+  const sp = Math.abs(katsu.vx);
+  o.gallop = (o.gallop || 0) + (sp > 0.25 ? 0.1 + sp * 0.06 : 0);
+  o.galloping = sp > 0.25 && katsu.onGround;
+  const beat = Math.floor(o.gallop / Math.PI);                       // 다리가 한 바퀴 돌 때마다 발굽이 땅을 침
+  // 달리는 말에 부딪힌 적은 작은 피해를 입고 튕겨 나감 (같은 적은 0.6초에 한 번)
+  if (sp > 1.2) {
+    const hx = cxOf(o) + o.face * 6, hy = o.y + o.h - 10;
+    for (const e of world.enemies) {
+      if (e.dead || e.spawnT > 0 || (e.rideHitT || 0) > tick) continue;
+      if (Math.abs(cxOf(e) - hx) < 12 + e.w / 2 && Math.abs(cyOf(e) - hy) < 10 + e.h / 2) {
+        e.rideHitT = tick + 36;
+        hurtEnemy(e, Math.max(1, Math.round(1 + sp * 0.4)), o.face, false, o, 1.6);   // 속도에 따라 1~2 피해
+      }
+    }
+  }
+  if (o.galloping && beat !== o.lastBeat) { o.lastBeat = beat; dust(cxOf(o) - o.face * 9, o.y + o.h, sp > 2 ? 4 : 2); if (beat % 2 === 0) sfx.hoof(); }
+}
+/* ---------- 말이 된 오 그리기 (태우고 있을 때) ----------
+   흑수 그림체(검은 몸, 삿갓, 목도리)를 그대로 살려, 몸집을 키우고 다리 4개로 달리는 말 모습.
+   좌표: (0, 0) = 두 발 사이 땅, 앞쪽이 +x */
+const HORSE_S = 1.3;            // 말이 된 오의 크기 배율 (평소보다 크게)
+const RIDE_LIFT = Math.round(12 * HORSE_S);   // 주인공이 말 등에 앉는 높이
+function drawRideHorse(h) {
+  const A = HEUKSU.o.accent, st = HK_STYLE.o;
+  const run = h.galloping, ph = h.gallop || 0;
+  const bob = run ? -Math.abs(Math.sin(ph)) * 1.2 : Math.sin(tick * 0.05) * 0.3;   // 달리면 몸이 들썩임
+  const wind = run ? 1 : 0.3, wv = Math.sin(tick * 0.3) * wind;
+  ctx.save();
+  ctx.translate(cxOf(h), h.y + h.h);
+  ctx.scale((h.face || 1) * HORSE_S, HORSE_S);
+  const legTop = -7 + bob;
+  // 다리 하나: 허벅지(엉덩이→무릎) + 정강이(무릎→발굽). off = 다리마다 박자 차이
+  const leg = (hx, off, col) => {
+    const t = ph + off;
+    const a1 = run ? Math.sin(t) * 0.75 : 0.05;                                  // 앞뒤로 휘두름
+    const bend = run ? Math.max(0, Math.sin(t + 1.2)) * 1.3 : 0.1;              // 무릎 굽힘
+    const kx = hx + Math.sin(a1) * 3.4, ky = legTop + Math.cos(a1) * 3.4;
+    const a2 = a1 - bend * (hx > 0 ? -1 : 1) * 0.8;
+    let fx = kx + Math.sin(a2) * 3.4, fy = ky + Math.cos(a2) * 3.4;
+    fy = Math.min(fy, 0);
+    vLine(col, 2.1, [hx, legTop - 1, kx, ky]);
+    vLine(col, 1.5, [kx, ky, fx, fy]);
+    vRound('#141218', fx - 1, fy - 1, 2, 1.4, 0.4);                              // 발굽
+  };
+  // 뒤쪽(먼 쪽) 다리 2개는 몸 뒤에 어둡게
+  leg(-6.5, Math.PI * 0.15, HK.shade); leg(6, Math.PI * 0.85, HK.shade);
+  // 꼬리: 바람에 날리는 갈기 털
+  for (let k = 0; k < 4; k++) vCurve(k % 2 ? '#b4b4c0' : A, 0.9 - k * 0.12, -9.5, -12 + bob + k * 0.4, -14 - wind * 2, -12 + bob + wv + k, -17 - wind * 3 - k * 0.6, -8 + bob - wv * 1.5 + k * 1.2);
+  // 몸통 (가로로 긴 정사각 느낌의 둥근 상자)
+  vRound(HK.body, -10.5, -16 + bob, 20, 9.5, 3);
+  vRound(HK.shade, -10.5, -16 + bob, 2.2, 9.5, 2);                              // 엉덩이 쪽 그늘
+  vLine(HK.rim, 0.4, [-7.5, -15.5 + bob, 6, -15.5 + bob]);                       // 등 위쪽 빛
+  vLine('rgba(0,0,0,0.25)', 0.5, [-8, -7.6 + bob, 7, -7.6 + bob]);              // 배 아래 그늘
+  // 안장 깔개 (주인공이 앉는 곳)
+  vRound('#3b2a30', -4.5, -16.6 + bob, 9, 3.2, 1);
+  vLine(A, 0.4, [-4, -14.2 + bob, 4, -14.2 + bob]);
+  vLine('#2a1e24', 0.6, [2.5, -13.5 + bob, 2.5, -9 + bob]);                     // 등자 끈
+  vRound('#8d8f98', 1.6, -9.6 + bob, 1.8, 1, 0.3);                               // 등자
+  // 목: 몸 앞쪽에서 앞으로 비스듬히 솟음
+  vPath(HK.body, () => { ctx.moveTo(4.5, -15 + bob); ctx.lineTo(9.5, -22 + bob); ctx.lineTo(14, -20 + bob); ctx.lineTo(9.5, -9 + bob); ctx.closePath(); });
+  // 갈기: 목 뒤쪽을 따라 날림
+  for (let k = 0; k < 5; k++) {
+    const mx = 5.2 + k * 1.05, my = -16 + bob - k * 1.35;
+    vCurve(k % 2 ? '#b4b4c0' : A, 0.75, mx, my, mx - 2 - wind, my - 0.6 + wv * 0.5, mx - 3.6 - wind * 1.6, my + 1 - wv);
+  }
+  // 목도리: 목에 감고 끝자락은 뒤로 길게 날림
+  vRibbon(st.scarf, 7.5, -15.5 + bob, 2, -18 + bob + wv, -5 - wind * 3, -18.5 + bob - wv * 1.5, 2.2, 0.9);
+  vPath(st.scarf, () => { ctx.moveTo(5, -17.5 + bob); ctx.lineTo(10.6, -19.6 + bob); ctx.lineTo(12, -15.8 + bob); ctx.lineTo(7, -12.6 + bob); ctx.closePath(); });
+  vLine('rgba(255,255,255,0.14)', 0.35, [5.6, -17.2 + bob, 10.5, -19 + bob]);
+  // 머리: 네모난 얼굴 + 앞으로 나온 주둥이
+  vRound(HK.body, 9, -26.5 + bob, 7, 6.5, 1.8);
+  vRound(HK.body, 13.5, -23.5 + bob, 4.6, 4, 1.4);
+  vCircle('#141218', 16.9, -21.6 + bob, 0.45);                                   // 콧구멍
+  vPath(A, () => ctx.ellipse(13.2, -23.6 + bob, 0.6, 1.1, 0, 0, Math.PI * 2));   // 눈 (흑수 색)
+  // 삿갓 (작게, 바람에 살짝 기울어짐) + 귀
+  ctx.save(); ctx.translate(12.4, -26.3 + bob); ctx.rotate(-0.08 - wind * 0.05);
+  for (const s of [-1, 1]) vPath(HK.body, () => { ctx.moveTo(s * 1.2 - 0.4, -1.2); ctx.lineTo(s * 2 - 0.6, -4.2); ctx.lineTo(s * 2.9 - 0.4, -1.2); ctx.closePath(); });
+  vPath(HK.hat, () => { ctx.moveTo(-5.2, 0); ctx.lineTo(5, 0); ctx.lineTo(0, -2.8); ctx.closePath(); });
+  vLine(HK.straw, 0.3, [0, -2.8, -2.6, 0]); vLine(HK.straw, 0.3, [0, -2.8, 2.6, 0]);
+  vLine(HK.hatDark, 0.5, [-5.2, 0, 5, 0]);
+  ctx.restore();
+  // 고삐: 주둥이에서 주인공 손 쪽으로
+  vCurve('#5a4634', 0.4, 15, -22 + bob, 9, -19 + bob, 2, -RIDE_LIFT - 6 + bob);
+  // 앞쪽(가까운 쪽) 다리 2개는 몸 앞에
+  leg(-7.5, 0, HK.body); leg(5, Math.PI * 0.7, HK.body);
+  ctx.restore();
+  h.rideBob = bob * HORSE_S;
 }
 
 /* ---------- 15-0. 길 찾기 (흑수가 막힌 바닥 아래에서 뛰지 않고 돌아서 오게) ----------
@@ -1108,7 +1199,7 @@ function moveTo(h, tx, ty, arrive = 5) {
     else { tx = h.climbTo.x; ty = h.climbTo.y; arrive = 2; if (h.vy >= 0) h.climbTo = null; }
   }
   if (h.onGround && !forceJump) h.climbTo = null;
-  const speed = h.st.speed * (h.hasteT > 0 ? 1.4 : 1) * (h.transT > 0 ? 1.3 : 1);
+  const speed = h.st.speed * (h.hasteT > 0 ? 1.4 : 1) * (h.transT > 0 ? 1.3 : 1) * (h.order && h.order.type === 'guard' ? 1.4 : 1);   // 호위 중엔 1.4배 빠름
   const dx = tx - cxOf(h), dy = ty - (h.y + h.h);
   if (Math.abs(dx) > arrive) h.vx += (Math.sign(dx) * speed - h.vx) * 0.25;
   else h.vx *= 0.6;
@@ -1154,11 +1245,14 @@ function nearestEnemyTo(x, y, range, f) {
 }
 const enemiesNear = (x, y, r) => world.enemies.filter(m => !m.dead && m.spawnT <= 0 && Math.hypot(cxOf(m) - x, cyOf(m) - y) < r);
 // 따라갈 때 서는 자리 (주인공 뒤쪽에 줄지어)
-function followSlot(h, tight) {
+function followSlot(h, tight, around) {
   const i = world.heuksu.indexOf(h);
   const K = katsu;
   const off = tight ? 12 + (i % 3) * 8 : 16 + (i % 6) * 10;
-  let x = clamp(cxOf(K) - K.face * off, T + h.w, world.map.w * T - T - h.w);
+  // 호위: 주인공 앞뒤 양쪽에 번갈아 바싹 붙음
+  const side = around ? (i % 2 ? 1 : -1) : -K.face;
+  const offA = around ? 12 + Math.floor(i / 2) % 3 * 7 : off;
+  let x = clamp(cxOf(K) + side * offA, T + h.w, world.map.w * T - T - h.w);
   if (solidAt(Math.floor(x / T), Math.floor((K.y + K.h - 4) / T))) x = cxOf(K);   // 자리가 벽 속이면 주인공 곁으로
   return { x, y: K.y + K.h };
 }
@@ -1259,10 +1353,14 @@ function updateHeuksu(h) {
       home = followSlot(h, false);
       tgt = nearestEnemyTo(cxOf(K), cyOf(K), 90 * eager) || nearestEnemyTo(cxOf(h), cyOf(h), 46 * eager);
       break;
-    case 'guard':
-      home = followSlot(h, true);
-      tgt = nearestEnemyTo(cxOf(K), cyOf(K), 64 * eager);
+    case 'guard': {
+      home = followSlot(h, true, true);
+      // 주인공을 노리는 적: 주인공 가까이(100) 온 적, 또는 주인공을 쫓는 적 중 너무 멀지 않은 적(150)
+      const threat = e => { const d = Math.hypot(cxOf(e) - cxOf(K), cyOf(e) - cyOf(K)); return d < 100 * eager || (e.aggro && d < 150 * eager); };
+      if (valid(h.target) && threat(h.target)) tgt = h.target;          // 하던 적은 끝까지 (단, 주인공에게서 멀어지면 포기)
+      else tgt = nearestEnemyTo(cxOf(K), cyOf(K), 150 * eager, threat);
       break;
+    }
     case 'wait':
       home = o.pos;
       tgt = nearestEnemyTo(cxOf(h), cyOf(h), 50 * eager);
@@ -2854,7 +2952,8 @@ function handleTap(lx, ly) {
   if (state === 'hub' && menu) {
     const r = menuRows();
     const i = r.findIndex(row => ly >= row.y && ly < row.y + row.h && lx > row.x && lx < row.x + row.w);
-    if (i >= 0) { if (menu.sel !== i) { menu.sel = i; sfx.tick(); } }      // 누르면 고르기만 하고, 확인은 E 키(휴대폰은 E 버튼)
+    // 한 번 누르면 고르기, 고른 것을 한 번 더 누르면(더블 클릭) 확인. E 키로도 확인
+    if (i >= 0) { if (menu.sel === i) { const it = menu.items[i]; if (!it.disabled) it.act(); } else { menu.sel = i; sfx.tick(); } }
     else if (lx > 262 && ly < 30) closeMenu();
     return;
   }
@@ -3665,7 +3764,8 @@ function drawWorldScene() {
     // 흑수화 중: 몸 주위에 색 기운이 일렁임
     if (h.transT > 0 && h.down <= 0) { ctx.globalAlpha = 0.5; for (let i = 0; i < 6; i++) { const a = tick * 0.15 + i * 1.05; px(cxOf(h) + Math.cos(a) * (h.w / 2 + 3), cyOf(h) + Math.sin(a) * (h.h / 2 + 3), 1, 2, HEUKSU[h.id].accent); } ctx.globalAlpha = 1; }
     if (h.fade !== undefined && h.fade < 1) ctx.globalAlpha = Math.max(0.05, h.fade);
-    drawHeuksu(h, h.x + (h.liftX || 0), h.y - (h.liftY || 0));
+    if (world.ride && world.ride.h === h) drawRideHorse(h);                  // 태우고 있으면 말 모습
+    else drawHeuksu(h, h.x + (h.liftX || 0), h.y - (h.liftY || 0));
     ctx.globalAlpha = 1;
     // 사의 뱀 팔, 신의 늘어나는 봉
     if (h.lashes) { h.lashes.forEach(l => { const n = 8; for (let i = 1; i <= n; i++) px(cxOf(h) + (l.x - cxOf(h)) * i / n, cyOf(h) + (l.y - cyOf(h)) * i / n + Math.sin(i + tick * 0.5) * 1.5, 2, 2, HEUKSU.sa.accent); l.t--; }); h.lashes = h.lashes.filter(l => l.t > 0); if (!h.lashes.length) h.lashes = null; }
@@ -3674,7 +3774,7 @@ function drawWorldScene() {
   });
   if (katsu.shield) { ctx.globalAlpha = 0.35 + Math.sin(tick * 0.1) * 0.15; ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cxOf(katsu), cyOf(katsu), 10, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1; }
   if (katsu.hideT > 0) ctx.globalAlpha = 0.4 + Math.sin(tick * 0.2) * 0.1;
-  if (!world.dying && !(katsu.inv > 0 && tick % 6 < 3)) drawKatsu(katsu.x, katsu.y - (world.ride ? 7 : 0), katsu.face, save.rank);
+  if (!world.dying && !(katsu.inv > 0 && tick % 6 < 3)) drawKatsu(katsu.x, katsu.y - (world.ride ? RIDE_LIFT - (world.ride.h.rideBob || 0) : 0), katsu.face, save.rank);
   else if (world.dying > 50) drawKatsu(katsu.x, katsu.y, katsu.face, save.rank, { flash: tick % 4 < 2 });
   ctx.globalAlpha = 1;
   // 흑수의 말풍선과 이름표
@@ -3795,7 +3895,7 @@ function drawMenu() {
     text(it.label, r.x + (it.icon ? 12 : 0), r.y, 7.5, it.disabled ? '#6a5c80' : (it.color || (sel ? '#ffe8a0' : '#ffffff')), 'left', false);
     if (sel && it.sub) text(it.sub, r.x + r.w, r.y + 1, 6, '#c8bcd8', 'right', false);
   });
-  text('↑↓ 또는 눌러서 고르기 · E 키로 확인 · Esc 뒤로', W / 2, 162, 6.5, '#c8bcd8', 'center', false);
+  text('↑↓ 또는 눌러서 고르기 · E 키나 더블 클릭으로 확인 · Esc 뒤로', W / 2, 162, 6.5, '#c8bcd8', 'center', false);
   if (m.toast) { ctx.globalAlpha = clamp(m.toast.t / 30, 0, 1); text(m.toast.msg, W / 2, 150, 7, m.toast.color, 'center'); ctx.globalAlpha = 1; }
 }
 

@@ -370,7 +370,8 @@ function executeCommand(text) {
     return false;
   }
 
-  const avail = () => world.heuksu.filter(h => h.down <= 0);
+  const riding = world.ride && world.ride.h;          // 주인공이 타고 있는 오 (태우는 동안엔 다른 일을 못 함)
+  const avail = () => world.heuksu.filter(h => h.down <= 0 && h !== riding);
   const assigned = new Set();                       // 이번 명령에서 이미 일을 받은 흑수
   assignedNow = assigned;
   let applied = false;
@@ -380,6 +381,12 @@ function executeCommand(text) {
     const downed = who.filter(h => h.down > 0);
     downed.forEach(h => chatLog('안내', `${heuksuName(h.id)}은(는) 쓰러져 있어 움직일 수 없어요.`, '#a89cb8'));
     who = who.filter(h => h.down <= 0);
+    // 타고 있는 오에게 다른 일을 시키면: 먼저 내리라고 안내
+    if (riding && who.includes(riding) && !['util', 'dismount'].includes(c.act)) {
+      chatLog('안내', `${jo(heuksuName('o'), '을', '를')} 타고 있어서 그 명령은 할 수 없어요. 먼저 "오, 내려 줘" 라고 한 뒤에 명령하세요.`, '#ffe066');
+      who = who.filter(h => h !== riding);
+      if (!who.length && !c.all && !c.rest) continue;
+    }
     if (c.all) who = avail();
     // "나머지 / 싸우지 않는 흑수": 지금 싸우거나 다른 일을 하는 흑수와, 이 명령에서 이미 일을 받은 흑수는 뺌
     if (c.rest && !c.who.length) {
@@ -419,6 +426,7 @@ function executeCommand(text) {
       if (c.who.length && !c.who.includes(ob.who)) { chatLog('안내', `${jo(ob.name, '은', '는')} ${heuksuName(ob.who)}만 해결할 수 있어요. ${ob.why} → "${ob.cmd}"`, '#ffe066'); continue; }
       if (!need) { chatLog('안내', `${jo(ob.name, '을', '를')} 해결할 ${jo(heuksuName(ob.who), '이', '가')} 아직 동료가 아니에요.`, '#a89cb8'); continue; }
       if (need.down > 0) { chatLog('안내', `${jo(heuksuName(ob.who), '이', '가')} 쓰러져 있어요. 일어난 뒤에 다시 명령하세요.`, '#a89cb8'); continue; }
+      if (need === riding) { chatLog('안내', `오를 탄 채로는 「${ob.act}」을(를) 할 수 없어요. 먼저 "오, 내려 줘" 라고 해서 내린 뒤 "${ob.cmd}" 라고 명령하세요.`, '#ffe066'); continue; }
       giveOrder(need, { type: 'task', label: ob.act });
       need.taskT = 0;
       chatLog(heuksuName(ob.who), pick(['맡겨라.', '내가 하지.', '금방 끝낸다.']), HEUKSU[ob.who].accent);
