@@ -2519,7 +2519,7 @@ function startCheek(lx, ly) {
   // 눈을 가리지 않게 얼굴 가장자리·눈 아래쪽 볼살을 잡음
   const lxl = (lx - JV.cx) / JV.S, eyeY = -d.h / 2 - 0.6;
   v.ax = (lxl < 0 ? -1 : 1) * clamp(Math.abs(lxl), d.w / 2 - 1.9, d.w / 2 - 1.2);
-  v.ay = clamp((ly - JV.base) / JV.S, eyeY + 1.5, -Math.min(4.6, d.h * 0.37) - 0.5);
+  v.ay = clamp((ly - JV.base) / JV.S, eyeY + 0.7, -Math.min(4.6, d.h * 0.37) - 1.1);   // 눈 옆~목도리 위 사이의 볼살
   v.pull = { sx: lx, sy: ly, max: 0, step: 0 };
   v.ox = v.oy = v.ovx = v.ovy = 0;
   v.expr = 'pout'; v.exprT = 999;
@@ -2533,6 +2533,9 @@ function dragCheek(lx, ly) {
     const k = CHEEK_MAX * (1 - Math.exp(-len / CHEEK_MAX)) / len;   // 많이 끌수록 덜 늘어남
     dx *= k; dy *= k;
   }
+  // 늘어난 볼이 목도리 뒤나 삿갓 밑으로 숨지 않게 위아래 범위를 제한
+  const d = HEUKSU.jin, scy = -Math.min(4.6, d.h * 0.37);
+  dy = clamp(dy, -d.h + 2.2 - v.ay, scy - 0.9 - v.ay);
   v.ox = dx; v.oy = dy;
   const l2 = Math.hypot(dx, dy);
   p.max = Math.max(p.max, l2);
@@ -2555,31 +2558,33 @@ function releaseCheek() {
   if (power) { sfx.boing(power); for (let i = 0; i < 4 + power * 3; i++) v.fx.push({ x: sx, y: sy, vx: rand(-1.4, 1.4), vy: rand(-1.4, 0.2), life: 26, c: '#bfe2f2' }); }
 }
 // 늘어난 볼 그리기 (진을 그린 다음 위에 덧그림, 진의 몸 기준 좌표)
+// 진의 몸과 같은 색·같은 광택을 칠하고 테두리를 그리지 않아서, 볼과 늘어난 부분 사이에 경계가 보이지 않게 함
 function drawCheekStretch(v) {
   const len = Math.hypot(v.ox, v.oy);
   if (len < 0.05 && !v.pull) return;
+  const d = HEUKSU.jin, top = -d.h;   // 이 함수는 drawHeuksu 안에서 진의 몸 기준 좌표로 불림
   const ax = v.ax, ay = v.ay, tx = ax + v.ox, ty = ay + v.oy;
-  const r0 = 1.3, r1 = Math.max(0.85, 1.3 - len * 0.1);        // 뿌리는 넓고, 끝(꼬집은 곳)은 조금 좁게
+  const r0 = 1.6, r1 = Math.max(0.95, 1.4 - len * 0.08);       // 뿌리는 넓고, 끝(꼬집은 곳)은 조금 좁게
   const ang = Math.atan2(ty - ay, tx - ax), nx = -Math.sin(ang), ny = Math.cos(ang);
-  ctx.save(); ctx.translate(JV.cx, JV.base); ctx.scale(JV.S, JV.S);
-  // 말랑한 볼살: 두 원을 매끈하게 이은 모양
-  vPath(HK.body, () => {
+  // 말랑한 볼살 모양: 두 원을 매끈한 곡선으로 이음
+  const shape = () => {
+    ctx.beginPath();
     ctx.moveTo(ax + nx * r0, ay + ny * r0);
-    ctx.quadraticCurveTo((ax + tx) / 2 + nx * r1 * 0.8, (ay + ty) / 2 + ny * r1 * 0.8, tx + nx * r1, ty + ny * r1);
+    ctx.quadraticCurveTo((ax + tx) / 2 + nx * r1 * 0.75, (ay + ty) / 2 + ny * r1 * 0.75, tx + nx * r1, ty + ny * r1);
     ctx.arc(tx, ty, r1, ang + Math.PI / 2, ang - Math.PI / 2, true);
-    ctx.quadraticCurveTo((ax + tx) / 2 - nx * r1 * 0.8, (ay + ty) / 2 - ny * r1 * 0.8, ax - nx * r0, ay - ny * r0);
+    ctx.quadraticCurveTo((ax + tx) / 2 - nx * r1 * 0.75, (ay + ty) / 2 - ny * r1 * 0.75, ax - nx * r0, ay - ny * r0);
     ctx.arc(ax, ay, r0, ang - Math.PI / 2, ang + Math.PI / 2, true);
     ctx.closePath();
-  });
-  ctx.strokeStyle = 'rgba(191,226,242,0.22)'; ctx.lineWidth = 0.22; ctx.stroke();   // 볼살 윤곽 (어두운 몸과 구분)
-  vCircle('rgba(160,210,235,0.10)', tx - 0.3, ty - 0.4, r1 * 0.7);          // 끝에 은은한 광택
-  vCurve('rgba(0,0,0,0.25)', 0.25, ax + nx * r0 * 0.6, ay + ny * r0 * 0.6, (ax + tx) / 2, (ay + ty) / 2 + 0.3, tx - nx * r1 * 0.4, ty - ny * r1 * 0.4);   // 늘어난 주름
-  // 꼬집는 손가락 (당기는 동안만)
-  if (v.pull) {
-    vRound('#e8d6c4', tx - 0.9 + Math.cos(ang) * r1, ty - 1.9, 1.8, 1.4, 0.6);
-    vRound('#e8d6c4', tx - 0.9 + Math.cos(ang) * r1, ty + 0.5, 1.8, 1.4, 0.6);
-    vLine('#b8a08c', 0.2, [tx - 0.9 + Math.cos(ang) * r1, ty - 0.5, tx + 0.9 + Math.cos(ang) * r1, ty - 0.5]);
-  }
+  };
+  shape(); ctx.fillStyle = HK.body; ctx.fill();
+  // 진의 몸에 칠한 것과 같은 광택을 그대로 덧칠 (색이 이어져 보이게)
+  const gl = ctx.createLinearGradient(0, top, 0, 0);
+  gl.addColorStop(0, 'rgba(160,210,235,0.10)'); gl.addColorStop(0.5, 'rgba(0,0,0,0)'); gl.addColorStop(1, 'rgba(0,0,0,0.15)');
+  shape(); ctx.fillStyle = gl; ctx.fill();
+  // 몸 밖으로 튀어나온 부분에만 아주 옅은 윤곽 빛 (어두운 배경에서도 보이게, 몸 안쪽엔 선을 긋지 않아 경계가 안 생김)
+  ctx.save();
+  ctx.beginPath(); ctx.rect(-40, -40, 80, 80); ctx.rect(-d.w / 2, top, d.w, d.h); ctx.clip('evenodd');
+  shape(); ctx.strokeStyle = 'rgba(160,210,235,0.28)'; ctx.lineWidth = 0.3; ctx.stroke();
   ctx.restore();
 }
 function drawJinView() {
@@ -2591,9 +2596,8 @@ function drawJinView() {
   ctx.fillStyle = g; ctx.fillRect(0, 0, 210, H);
   ctx.save(); ctx.translate(JV.cx, JV.base); ctx.scale(JV.S, JV.S);
   const d = HEUKSU.jin;
-  drawHeuksu({ id: 'jin', face: 1, hurtT: 0, down: 0, atkFx: 0, expr: v.expr, squish: v.squish }, -d.w / 2, -d.h);
+  drawHeuksu({ id: 'jin', face: 1, hurtT: 0, down: 0, atkFx: 0, expr: v.expr, squish: v.squish, cheek: v }, -d.w / 2, -d.h);
   ctx.restore();
-  drawCheekStretch(v);
   for (const p of v.fx) { ctx.globalAlpha = p.life / 26; px(p.x, p.y, 2, 2, p.c); }
   ctx.globalAlpha = 1;
   // 오른쪽: 이름, 호감도, 대사, 고른 부위, 버튼
@@ -3200,6 +3204,7 @@ function drawHeuksu(h, ox, oy) {
       ctx.beginPath(); ctx.arc(L + 1.4 + c * 1.6 + (r % 2) * 0.8, top + 3.2 + r * 1.5, 0.75, 0, Math.PI);
       ctx.strokeStyle = 'rgba(127,180,210,0.15)'; ctx.lineWidth = 0.25; ctx.stroke();
     }
+    if (h.cheek) drawCheekStretch(h.cheek);   // 늘어난 볼: 몸과 이어지게 몸 바로 다음에 그림
   }
   // 검은 붕대 (몸에 비스듬히 감김)
   if (st.bandage) {
