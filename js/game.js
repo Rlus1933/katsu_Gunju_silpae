@@ -954,12 +954,6 @@ function useUtil(h) {
   const K = katsu;
   switch (h.id) {
     case 'jin': K.shield = true; burst(cxOf(K), cyOf(K), '#bfe2f2', 14, 1.4); sayLog(h, '...지켜 주마.'); break;
-    case 'sul': {   // 10초 동안 미니맵에 모든 상자 표시 + 가장 가까운 상자 쪽 화살표
-      world.sniffT = 600 + (hasRelic('mapfrag') ? 300 : 0);
-      const left = world.chests.filter(c => !c.open).length;
-      sayLog(h, left ? `킁킁, 보물 냄새가 ${left}군데서 나요! 가까운 건 이쪽!` : '킁킁... 이 근처엔 보물 냄새가 안 나요.');
-      break;
-    }
     case 'chuk':
       if (!K.onGround) return '땅에 서 있을 때만 던져 올릴 수 있어요.';
       summonBeside(h); K.vy = -7.2; K.coyote = 0; K.jumpBuf = 0; world.shake = 3; sfx.boom(); sayLog(h, '...날아라.'); break;
@@ -1228,7 +1222,7 @@ function moveTo(h, tx, ty, arrive = 5) {
     else { tx = h.climbTo.x; ty = h.climbTo.y; arrive = 2; if (h.vy >= 0) h.climbTo = null; }
   }
   if (h.onGround && !forceJump) h.climbTo = null;
-  const speed = h.st.speed * (h.hasteT > 0 ? 1.4 : 1) * (h.transT > 0 ? 1.3 : 1) * (h.order && h.order.type === 'guard' ? 1.4 : 1);   // 호위 중엔 1.4배 빠름
+  const speed = h.st.speed * (h.hasteT > 0 ? 1.4 : 1) * (h.transT > 0 ? 1.3 : 1) * (h.order && h.order.type === 'guard' ? 1.4 : 1) * (h.order && h.order.type === 'fetch' && hasRelic('mapfrag') ? 1.3 : 1);   // 호위 중엔 1.4배, 지도 조각이 있으면 보물 찾는 술 1.3배
   const dx = tx - cxOf(h), dy = ty - (h.y + h.h);
   if (Math.abs(dx) > arrive) h.vx += (Math.sign(dx) * speed - h.vx) * 0.25;
   else h.vx *= 0.6;
@@ -1250,7 +1244,8 @@ function moveTo(h, tx, ty, arrive = 5) {
   if (dist > 28) { if (dist > h.lastDist - 0.25) h.stuckT++; else h.stuckT = Math.max(0, h.stuckT - 2); }
   else h.stuckT = 0;
   h.lastDist = dist;
-  if (h.stuckT > 150 || dist > 420 || (h.noPathT || 0) > 90) { h.noPathT = 0; shadowStep(h, tx, ty); }
+  const farWarp = h.order && h.order.type === 'fetch' ? 1e9 : 420;   // 보물을 찾는 술은 멀어도 순간 이동하지 않고 직접 달려감
+  if (h.stuckT > 150 || dist > farWarp || (h.noPathT || 0) > 90) { h.noPathT = 0; shadowStep(h, tx, ty); }
   return dist <= arrive + 4;
 }
 // 그림자 도약: 길이 막히면 연기와 함께 목표 근처로 순간 이동
@@ -1421,16 +1416,23 @@ function updateHeuksu(h) {
       home = followSlot(h, false);
       break;
     case 'fetch': {
-      // 보상 줍기: 가장 가까운 흑수환 조각이나 상자로 가서 줍거나 엶 (가는 동안 적은 무시)
-      const list = rewardsLeft(o.filter);
+      // 보물 찾아오기 (술): 가장 가까운 흑수환 조각이나 상자로 직접 달려가 줍거나 엶 (가는 동안 적은 무시)
+            const list = rewardsLeft(o.filter).filter(r => !r.ref.fetchSkip);
       const r = list.sort((a, b) => Math.hypot(a.x - cxOf(h), a.y - (h.y + h.h)) - Math.hypot(b.x - cxOf(h), b.y - (h.y + h.h)))[0];
       if (!r) {
+        const skipped = rewardsLeft(o.filter).filter(r2 => r2.ref.fetchSkip);
+        skipped.forEach(r2 => { r2.ref.fetchSkip = false; });
         h.order = { type: h.id === 'sul' ? 'guard' : 'follow', label: ORDER_LABEL[h.id === 'sul' ? 'guard' : 'follow'] };
-        say(h, '다 챙겼다.');
-        chatLog(heuksuName(h.id), '보상은 다 챙겼다. 돌아간다.', d.accent);
+        say(h, '다 찾았어요!');
+        chatLog(heuksuName(h.id), skipped.length ? `찾을 수 있는 건 다 챙겼어요! 남은 상자 ${skipped.length}개는 지금은 갈 수 없는 곳에 있어요.` : '보물은 다 챙겼어요! 주인 곁으로 돌아갈게요.', d.accent);
         home = followSlot(h, false);
         break;
       }
+      // 같은 보물에 10초 동안 조금도 가까워지지 못하면(또는 40초가 지나도 못 닿으면) 지금은 갈 수 없는 곳으로 보고 건너뜀
+      const fd = Math.hypot(r.x - cxOf(h), r.y - (h.y + h.h));
+      if (h.fetchRef !== r.ref) { h.fetchRef = r.ref; h.fetchT = 0; h.fetchAll = 0; h.fetchBest = fd; }
+      if (fd < h.fetchBest - 4) { h.fetchBest = fd; h.fetchT = 0; }
+      if (++h.fetchT > 600 || ++h.fetchAll > 2400) { r.ref.fetchSkip = true; h.fetchRef = null; }
       home = { x: r.x, y: r.y };
       const reach = { x: h.x - 4, y: h.y - 4, w: h.w + 8, h: h.h + 8 };
       if (r.kind === 'orb' && overlap(reach, r.ref)) { r.ref.life = 0; collectPickup(r.ref, h); }
@@ -3140,7 +3142,6 @@ function update() {
     if ((!world.carry || h !== world.carry.h) && (!world.ride || h !== world.ride.h)) updateHeuksu(h);
   });
   if (world.cryT > 0) world.cryT--;
-  if (world.sniffT > 0) world.sniffT--;
   if (world.scoutT > 0) world.scoutT--;
   updateClones();
   world.enemies.forEach(updateEnemy);
@@ -3935,21 +3936,8 @@ function drawHUD() {
   drawMinimap();
   if (world.banner) { ctx.globalAlpha = clamp(world.banner.t / 30, 0, 1); text(world.banner.text, W / 2, 52, 10, '#fff', 'center'); ctx.globalAlpha = 1; }
   drawObstacleHelp();
-  if (world.sniffT > 0) {
-    const c = world.chests.filter(q => !q.open).sort((a, b) => Math.hypot(a.x - katsu.x, a.y - katsu.y) - Math.hypot(b.x - katsu.x, b.y - katsu.y))[0];
-    if (c) {
-      const sx = cxOf(c) - world.cam.x, sy = c.y - world.cam.y;
-      if (sx > 6 && sx < W - 6 && sy > 20 && sy < H - 6) text('▼', sx, sy - 14 + Math.sin(tick * 0.15) * 2, 9, '#ffd84a', 'center');
-      else {
-        const ang = Math.atan2(sy - (cyOf(katsu) - world.cam.y), sx - (cxOf(katsu) - world.cam.x));
-        const ax = clamp(W / 2 + Math.cos(ang) * 140, 10, W - 10), ay = clamp(H / 2 + Math.sin(ang) * 70, 30, H - 12);
-        ctx.save(); ctx.translate(ax, ay); ctx.rotate(ang); vPath('#ffd84a', () => { ctx.moveTo(6, 0); ctx.lineTo(-4, -4); ctx.lineTo(-2, 0); ctx.lineTo(-4, 4); ctx.closePath(); }); ctx.restore();
-      }
-    }
-  }
   // 지금 켜져 있는 능력 효과
   const fx = [];
-  if (world.sniffT > 0) fx.push(`냄새 ${Math.ceil(world.sniffT / 60)}초`);
   if (world.scoutT > 0) fx.push(`정찰 ${Math.ceil(world.scoutT / 60)}초`);
   if (world.cryT > 0) fx.push(`함성 ${Math.ceil(world.cryT / 60)}초`);
   if (katsu.hideT > 0) fx.push(`숨기 ${Math.ceil(katsu.hideT / 60)}초`);
@@ -3967,7 +3955,7 @@ function drawMinimap() {
   const dot = (b, c, sz = 1.5) => px(mx + cxOf(b) / T * s - sz / 2, my + cyOf(b) / T * s - sz / 2, sz, sz, c);
   for (const e of world.enemies) if (!e.dead && (world.scoutT > 0 || e.aggro || Math.hypot(cxOf(e) - cxOf(katsu), cyOf(e) - cyOf(katsu)) < 220)) dot(e, e.aggro ? '#ff6a4a' : '#a86a4a', world.scoutT > 0 ? 2 : 1.5);
   for (const h of world.heuksu) dot(h, HEUKSU[h.id].accent);
-  if (world.sniffT > 0 && tick % 24 < 18) for (const c of world.chests) if (!c.open) dot(c, '#ffd84a', 3);   // 술이 냄새를 맡는 동안에만 상자 표시
+  for (const c of world.chests) if (!c.open) dot(c, '#ffd84a', 2.5);   // 아직 열지 않은 보물 상자는 항상 표시
   if (world.exit) dot(world.exit, exitOpen() ? '#ffe8a0' : '#6a6070', 2);
   if (tick % 30 < 20) dot(katsu, '#ffffff', 2);
   // 카메라가 보는 범위

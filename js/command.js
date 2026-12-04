@@ -20,7 +20,7 @@ const WORDS = {
   transform: /(흑수화|변신|본모습|비장의)/,
   rest: /(나머지|남은\s?흑수|남은\s?애들|남는|싸우지\s?않|안\s?싸우|쉬고\s?있|쉬는|놀고\s?있|노는|한가한|일\s?없는|할\s?일\s?없|대기\s?중)/,
   carry: /(데려다|데려가|데려\s?가|업어|업고|넘겨\s?줘|넘겨줘|태워\s?줘|옮겨\s?줘|건너\s?줘)/,
-  fetch: /(주워|줍|주어\s?와|가져와|가져\s?와|챙겨|수집|모아\s?와|상자.{0,3}열|열어\s?와|보물|보상|흑수환)/,
+  fetch: /(냄새|찾아\s?와|찾아\s?줘|주워|줍|주어\s?와|가져와|가져\s?와|챙겨|수집|모아\s?와|상자.{0,3}열|열어\s?와|보물|보상|흑수환)/,
 };
 // 방향 낱말
 const DIRS = [
@@ -317,7 +317,7 @@ function pickBest(cands, targets, n) {
 }
 
 /* ---------- 6. 명령 실행 ---------- */
-const ORDER_LABEL = { follow: '따라가기', guard: '{이름} 호위', wait: '대기', free: '자유 전투', fetch: '보상 줍기' };
+const ORDER_LABEL = { follow: '따라가기', guard: '{이름} 호위', wait: '대기', free: '자유 전투', fetch: '보물 찾아오기' };
 
 let assignedNow = null;
 function giveOrder(h, order) {
@@ -455,25 +455,22 @@ function executeCommand(text) {
       continue;
     }
     if (c.act === 'fetch') {
+      // 보물 찾아오기: 코가 좋은 술만 할 수 있음 (다른 흑수 이름을 부르면 안내만 함)
+      const sul = world.heuksu.find(h => h.id === 'sul');
+      if (c.who.length && !c.who.includes('sul')) { chatLog('안내', '보물을 찾아 가져오는 일은 술(개)만 할 수 있어요. "술, 보물 찾아와"', '#ffe066'); continue; }
+      if (!sul) { chatLog('안내', '보물을 찾아 가져올 술(개)이 아직 동료가 아니에요.', '#a89cb8'); continue; }
+      if (sul.down > 0) { chatLog('안내', '술이 쓰러져 있어요. 일어난 뒤에 다시 명령하세요.', '#a89cb8'); continue; }
       let dir = c.dir;
       if (dir === 'front') dir = katsu.face > 0 ? 'right' : 'left';
       if (dir === 'back') dir = katsu.face > 0 ? 'left' : 'right';
       const f = ['left', 'right', 'up', 'down'].includes(dir) ? { side: dir, pivot: { x: cxOf(katsu), y: cyOf(katsu) } } : null;
       const list = rewardsLeft(f);
-      if (!list.length) { chatLog('안내', `${f ? DIR_NAME[dir] + '에는 ' : ''}주울 보상이 보이지 않아요.`, '#a89cb8'); continue; }
-      if (auto) {
-        // 빠르고 한가한 흑수 중에서 보상에 가장 가까운 흑수 한 명
-        const fast = { myo: 1.2, ja: 1, sul: 0.8, o: 0.6, in: 0.5 };
-        const best = avail().map(h => {
-          const dmin = Math.min(...list.map(r => Math.hypot(r.x - cxOf(h), r.y - cyOf(h))));
-          return { h, s: -dmin / 100 + (fast[h.id] || 0) - (h.order.type === 'hold' || h.order.type === 'hunt' ? 1 : 0) };
-        }).sort((a, b) => b.s - a.s)[0];
-        who = best ? [best.h] : [];
-        if (who.length) chatLog('AI 판단', `보상 ${list.length}개를 주우러 ${HEUKSU[who[0].id].sign}을(를) 보냈어요.`, '#9ad8ff');
-      }
-      who.forEach(h => { giveOrder(h, { type: 'fetch', filter: f, label: ORDER_LABEL.fetch }); say(h, '챙겨 오지.'); });
-      who.slice(0, 2).forEach(h => chatLog(heuksuName(h.id), pick(['챙겨 오지.', '금방 가져온다.', '주워 올게.']), HEUKSU[h.id].accent));
-      applied = applied || who.length > 0;
+      if (!list.length) { chatLog(heuksuName('sul'), `킁킁... ${f ? DIR_NAME[dir] + '에는 ' : '이 근처엔 '}보물 냄새가 안 나요.`, HEUKSU.sul.accent); continue; }
+      giveOrder(sul, { type: 'fetch', filter: f, label: ORDER_LABEL.fetch });
+      const chests = list.filter(r => r.kind === 'chest').length;
+      const line = chests ? `킁킁, 보물 냄새! 상자 ${chests}개, 제가 찾아서 열어 올게요!` : '킁킁, 흑수환 냄새! 금방 주워 올게요!';
+      say(sul, '킁킁!'); chatLog(heuksuName('sul'), line, HEUKSU.sul.accent);
+      applied = true;
       continue;
     }
     if (['follow', 'wait', 'free', 'guard'].includes(c.act)) {
