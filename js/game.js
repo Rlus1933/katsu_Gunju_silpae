@@ -1008,6 +1008,7 @@ function dismount() {
 // 타고 있는 동안 오는 주인공 밑에 붙어 다님
 function syncRide() {
   const o = world.ride.h;
+  if (o.say && --o.say.t <= 0) o.say = null;               // 타는 동안엔 평소 갱신이 멈추므로 말풍선 시간을 여기서 줄임
   if (o.down > 0 || world.carry) { dismount(); return; }
   o.x = cxOf(katsu) - o.w / 2; o.y = katsu.y + katsu.h - o.h; o.vx = katsu.vx; o.vy = 0; o.face = katsu.face;
   // 달리는 박자: 빠를수록 다리가 빨리 움직임
@@ -1029,73 +1030,75 @@ function syncRide() {
   if (o.galloping && beat !== o.lastBeat) { o.lastBeat = beat; dust(cxOf(o) - o.face * 9, o.y + o.h, sp > 2 ? 4 : 2); if (beat % 2 === 0) sfx.hoof(); }
 }
 /* ---------- 말이 된 오 그리기 (태우고 있을 때) ----------
-   흑수 그림체(검은 몸, 삿갓, 목도리)를 그대로 살려, 몸집을 키우고 다리 4개로 달리는 말 모습.
+   평소 오의 귀여운 모습(검은 네모 얼굴, 빛나는 두 눈, 삿갓과 귀, 두꺼운 목도리)을 그대로 살리고,
+   짧고 통통한 다리 4개로 달리는 작은 조랑말 모습. 목은 길게 빼지 않고 머리를 몸에 바로 붙임.
    좌표: (0, 0) = 두 발 사이 땅, 앞쪽이 +x */
-const HORSE_S = 1.3;            // 말이 된 오의 크기 배율 (평소보다 크게)
-const RIDE_LIFT = Math.round(12 * HORSE_S);   // 주인공이 말 등에 앉는 높이
+const HORSE_S = 1;              // 말이 된 오의 크기 배율 (평소 흑수와 비슷한 크기)
+const RIDE_LIFT = 10;           // 주인공이 말 등에 앉는 높이
 function drawRideHorse(h) {
   const A = HEUKSU.o.accent, st = HK_STYLE.o;
   const run = h.galloping, ph = h.gallop || 0;
-  const bob = run ? -Math.abs(Math.sin(ph)) * 1.2 : Math.sin(tick * 0.05) * 0.3;   // 달리면 몸이 들썩임
+  const bob = run ? -Math.abs(Math.sin(ph)) * 0.9 : Math.sin(tick * 0.05) * 0.25;   // 달리면 몸이 통통 들썩임
   const wind = run ? 1 : 0.3, wv = Math.sin(tick * 0.3) * wind;
   ctx.save();
   ctx.translate(cxOf(h), h.y + h.h);
   ctx.scale((h.face || 1) * HORSE_S, HORSE_S);
-  const legTop = -7 + bob;
-  // 다리 하나: 허벅지(엉덩이→무릎) + 정강이(무릎→발굽). off = 다리마다 박자 차이
+  const legTop = -5.5 + bob;
+  // 다리 하나: 짧고 통통한 허벅지 + 정강이. off = 다리마다 박자 차이
   const leg = (hx, off, col) => {
     const t = ph + off;
-    const a1 = run ? Math.sin(t) * 0.75 : 0.05;                                  // 앞뒤로 휘두름
-    const bend = run ? Math.max(0, Math.sin(t + 1.2)) * 1.3 : 0.1;              // 무릎 굽힘
-    const kx = hx + Math.sin(a1) * 3.4, ky = legTop + Math.cos(a1) * 3.4;
+    const a1 = run ? Math.sin(t) * 0.7 : 0.04;                                   // 앞뒤로 휘두름
+    const bend = run ? Math.max(0, Math.sin(t + 1.2)) * 1.1 : 0.1;              // 무릎 굽힘
+    const kx = hx + Math.sin(a1) * 2.7, ky = legTop + Math.cos(a1) * 2.7;
     const a2 = a1 - bend * (hx > 0 ? -1 : 1) * 0.8;
-    let fx = kx + Math.sin(a2) * 3.4, fy = ky + Math.cos(a2) * 3.4;
-    fy = Math.min(fy, 0);
-    vLine(col, 2.1, [hx, legTop - 1, kx, ky]);
-    vLine(col, 1.5, [kx, ky, fx, fy]);
-    vRound('#141218', fx - 1, fy - 1, 2, 1.4, 0.4);                              // 발굽
+    const fx = kx + Math.sin(a2) * 2.7, fy = Math.min(ky + Math.cos(a2) * 2.7, 0);
+    vLine(col, 2.3, [hx, legTop - 1, kx, ky]);
+    vLine(col, 1.9, [kx, ky, fx, fy]);
+    vRound('#141218', fx - 1.1, fy - 1, 2.2, 1.3, 0.5);                         // 발굽
   };
   // 뒤쪽(먼 쪽) 다리 2개는 몸 뒤에 어둡게
-  leg(-6.5, Math.PI * 0.15, HK.shade); leg(6, Math.PI * 0.85, HK.shade);
-  // 꼬리: 바람에 날리는 갈기 털
-  for (let k = 0; k < 4; k++) vCurve(k % 2 ? '#b4b4c0' : A, 0.9 - k * 0.12, -9.5, -12 + bob + k * 0.4, -14 - wind * 2, -12 + bob + wv + k, -17 - wind * 3 - k * 0.6, -8 + bob - wv * 1.5 + k * 1.2);
-  // 몸통 (가로로 긴 정사각 느낌의 둥근 상자)
-  vRound(HK.body, -10.5, -16 + bob, 20, 9.5, 3);
-  vRound(HK.shade, -10.5, -16 + bob, 2.2, 9.5, 2);                              // 엉덩이 쪽 그늘
-  vLine(HK.rim, 0.4, [-7.5, -15.5 + bob, 6, -15.5 + bob]);                       // 등 위쪽 빛
-  vLine('rgba(0,0,0,0.25)', 0.5, [-8, -7.6 + bob, 7, -7.6 + bob]);              // 배 아래 그늘
+  leg(-5.5, Math.PI * 0.15, HK.shade); leg(4.5, Math.PI * 0.85, HK.shade);
+  // 꼬리: 짧은 털 뭉치가 바람에 날림
+  for (let k = 0; k < 3; k++) vCurve(k % 2 ? '#b4b4c0' : A, 0.65 - k * 0.1, -8, -10 + bob + k * 0.5, -9.6 - wind * 0.6, -9.6 + bob + wv * 0.6 + k * 0.5, -10.6 - wind, -8 + bob - wv * 0.6 + k * 0.8);
+  // 목도리 끝자락: 등 뒤로 날림
+  vRibbon(st.scarf, 3.5, -10.2 + bob, -1.5, -12 + bob + wv, -6 - wind * 2.5, -11.5 + bob - wv * 1.2, 1.9, 0.8);
+  // 몸통: 둥근 네모 (평소 흑수처럼 통통하게)
+  vRound(HK.body, -8.5, -11.5 + bob, 16, 7, 3);
+  vRound(HK.shade, -8.5, -11.5 + bob, 2, 7, 1.6);                               // 엉덩이 쪽 그늘
+  vLine(HK.rim, 0.35, [-6, -11.1 + bob, 3, -11.1 + bob]);                       // 등 위쪽 빛
+  vLine('rgba(0,0,0,0.25)', 0.45, [-6.5, -5.2 + bob, 5, -5.2 + bob]);           // 배 아래 그늘
   // 안장 깔개 (주인공이 앉는 곳)
-  vRound('#3b2a30', -4.5, -16.6 + bob, 9, 3.2, 1);
-  vLine(A, 0.4, [-4, -14.2 + bob, 4, -14.2 + bob]);
-  vLine('#2a1e24', 0.6, [2.5, -13.5 + bob, 2.5, -9 + bob]);                     // 등자 끈
-  vRound('#8d8f98', 1.6, -9.6 + bob, 1.8, 1, 0.3);                               // 등자
-  // 목: 몸 앞쪽에서 앞으로 비스듬히 솟음
-  vPath(HK.body, () => { ctx.moveTo(4.5, -15 + bob); ctx.lineTo(9.5, -22 + bob); ctx.lineTo(14, -20 + bob); ctx.lineTo(9.5, -9 + bob); ctx.closePath(); });
-  // 갈기: 목 뒤쪽을 따라 날림
-  for (let k = 0; k < 5; k++) {
-    const mx = 5.2 + k * 1.05, my = -16 + bob - k * 1.35;
-    vCurve(k % 2 ? '#b4b4c0' : A, 0.75, mx, my, mx - 2 - wind, my - 0.6 + wv * 0.5, mx - 3.6 - wind * 1.6, my + 1 - wv);
-  }
-  // 목도리: 목에 감고 끝자락은 뒤로 길게 날림
-  vRibbon(st.scarf, 7.5, -15.5 + bob, 2, -18 + bob + wv, -5 - wind * 3, -18.5 + bob - wv * 1.5, 2.2, 0.9);
-  vPath(st.scarf, () => { ctx.moveTo(5, -17.5 + bob); ctx.lineTo(10.6, -19.6 + bob); ctx.lineTo(12, -15.8 + bob); ctx.lineTo(7, -12.6 + bob); ctx.closePath(); });
-  vLine('rgba(255,255,255,0.14)', 0.35, [5.6, -17.2 + bob, 10.5, -19 + bob]);
-  // 머리: 네모난 얼굴 + 앞으로 나온 주둥이
-  vRound(HK.body, 9, -26.5 + bob, 7, 6.5, 1.8);
-  vRound(HK.body, 13.5, -23.5 + bob, 4.6, 4, 1.4);
-  vCircle('#141218', 16.9, -21.6 + bob, 0.45);                                   // 콧구멍
-  vPath(A, () => ctx.ellipse(13.2, -23.6 + bob, 0.6, 1.1, 0, 0, Math.PI * 2));   // 눈 (흑수 색)
-  // 삿갓 (작게, 바람에 살짝 기울어짐) + 귀
-  ctx.save(); ctx.translate(12.4, -26.3 + bob); ctx.rotate(-0.08 - wind * 0.05);
-  for (const s of [-1, 1]) vPath(HK.body, () => { ctx.moveTo(s * 1.2 - 0.4, -1.2); ctx.lineTo(s * 2 - 0.6, -4.2); ctx.lineTo(s * 2.9 - 0.4, -1.2); ctx.closePath(); });
-  vPath(HK.hat, () => { ctx.moveTo(-5.2, 0); ctx.lineTo(5, 0); ctx.lineTo(0, -2.8); ctx.closePath(); });
-  vLine(HK.straw, 0.3, [0, -2.8, -2.6, 0]); vLine(HK.straw, 0.3, [0, -2.8, 2.6, 0]);
-  vLine(HK.hatDark, 0.5, [-5.2, 0, 5, 0]);
+  vRound('#3b2a30', -4.5, -12.2 + bob, 7.5, 2.6, 1);
+  vLine(A, 0.35, [-4, -10.3 + bob, 2.5, -10.3 + bob]);
+  vLine('#2a1e24', 0.5, [1.2, -10 + bob, 1.2, -7 + bob]);                       // 등자 끈
+  vRound('#8d8f98', 0.4, -7.4 + bob, 1.6, 0.9, 0.3);                            // 등자
+  // 머리: 평소 오의 네모 얼굴을 몸 앞쪽 위에 바로 붙임 (긴 목 없음) + 작은 주둥이
+  vRound(HK.body, 3, -18.5 + bob, 9, 8.5, 2.2);
+  vRound(HK.body, 10, -14 + bob, 3.8, 3.6, 1.3);
+  vLine(HK.rim, 0.3, [4.5, -18.1 + bob, 10.5, -18.1 + bob]);
+  vCircle('#141218', 13, -12.2 + bob, 0.35);                                    // 콧구멍
+  // 갈기: 머리 뒤쪽에 짧은 털 몇 가닥
+  for (let k = 0; k < 3; k++) { const my = -17 + bob + k * 1.8; vCurve(k % 2 ? '#b4b4c0' : A, 0.6, 3.2, my, 1.8 - wind * 0.6, my + 0.4 + wv * 0.3, 0.8 - wind, my + 1.4 - wv * 0.4); }
+  // 목도리: 머리와 몸이 만나는 곳을 두껍게 감쌈
+  vRound(st.scarf, 2.4, -11.8 + bob, 8.8, 3, 1.4);
+  vLine('rgba(255,255,255,0.14)', 0.3, [3, -11.3 + bob, 10.6, -11.3 + bob]);
+  vLine('rgba(0,0,0,0.22)', 0.4, [3, -9.8 + bob, 10.6, -9.9 + bob]);
+  // 얼굴: 삿갓 그늘 + 빛나는 두 눈 (평소 오와 같은 눈, 가끔 깜빡임)
+  vRound('rgba(0,0,0,0.3)', 3.5, -17.6 + bob, 8, 1.3, 0.6);
+  const blink = ((tick + 41) % 230) < 6;
+  ctx.save(); ctx.shadowColor = A; ctx.shadowBlur = 4;
+  for (const s2 of [-1, 1]) vPath(A, () => ctx.ellipse(7.5 + s2 * 1.7, -14.6 + bob, 0.55, blink ? 0.25 : 0.85, 0, 0, Math.PI * 2));
   ctx.restore();
+  // 귀 + 삿갓 (평소 오처럼)
+  const hx0 = 7.5, hy0 = -18 + bob;
+  for (const s of [-1, 1]) vPath(HK.body, () => { ctx.moveTo(hx0 + s * 1.6, hy0 - 2.2); ctx.lineTo(hx0 + s * 2.5, hy0 - 4.8); ctx.lineTo(hx0 + s * 3.6, hy0 - 1.8); ctx.closePath(); });
+  vPath(HK.hat, () => { ctx.moveTo(hx0 - 6.2, hy0); ctx.lineTo(hx0 + 6.2, hy0); ctx.lineTo(hx0, hy0 - 3.2); ctx.closePath(); });
+  vLine(HK.straw, 0.3, [hx0, hy0 - 3.2, hx0 - 3, hy0]); vLine(HK.straw, 0.3, [hx0, hy0 - 3.2, hx0 + 3, hy0]);
+  vLine(HK.hatDark, 0.5, [hx0 - 6.2, hy0, hx0 + 6.2, hy0]);
   // 고삐: 주둥이에서 주인공 손 쪽으로
-  vCurve('#5a4634', 0.4, 15, -22 + bob, 9, -19 + bob, 2, -RIDE_LIFT - 6 + bob);
+  vCurve('#5a4634', 0.35, 12, -12.5 + bob, 7, -11 + bob, 1.5, -RIDE_LIFT - 4 + bob);
   // 앞쪽(가까운 쪽) 다리 2개는 몸 앞에
-  leg(-7.5, 0, HK.body); leg(5, Math.PI * 0.7, HK.body);
+  leg(-6.5, 0, HK.body); leg(3.5, Math.PI * 0.7, HK.body);
   ctx.restore();
   h.rideBob = bob * HORSE_S;
 }
@@ -3889,7 +3892,9 @@ function drawWorldScene() {
     if (h.say) {
       ctx.font = `7px ${FONT}`;
       const tw = Math.min(140, ctx.measureText(h.say.text).width + 8);
-      const bx = clamp(cxOf(h) - tw / 2, world.cam.x + 2, world.cam.x + W - tw - 2), by = h.y - 18;
+      const ridden = world.ride && world.ride.h === h;
+      const topY = ridden ? katsu.y - RIDE_LIFT - 4 : h.y;                   // 말을 탔으면 주인공 머리 위에 띄움
+      const bx = clamp(cxOf(h) - tw / 2, world.cam.x + 2, world.cam.x + W - tw - 2), by = Math.max(world.cam.y + 2, topY - 18);
       frame(bx, by, tw, 11, '#f4eee0', '#2a2030');
       text(h.say.text, bx + tw / 2, by + 2, 7, '#2a2030', 'center', false);
     }
