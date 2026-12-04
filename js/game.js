@@ -3955,7 +3955,7 @@ function drawMinimap() {
   const dot = (b, c, sz = 1.5) => px(mx + cxOf(b) / T * s - sz / 2, my + cyOf(b) / T * s - sz / 2, sz, sz, c);
   for (const e of world.enemies) if (!e.dead && (world.scoutT > 0 || e.aggro || Math.hypot(cxOf(e) - cxOf(katsu), cyOf(e) - cyOf(katsu)) < 220)) dot(e, e.aggro ? '#ff6a4a' : '#a86a4a', world.scoutT > 0 ? 2 : 1.5);
   for (const h of world.heuksu) dot(h, HEUKSU[h.id].accent);
-  for (const c of world.chests) if (!c.open) dot(c, '#ffd84a', 2.5);   // 아직 열지 않은 보물 상자는 항상 표시
+  for (const c of world.chests) if (!c.open) dot(c, '#ffd84a', 1.5);   // 아직 열지 않은 보물 상자는 항상 표시 (흑수 점과 같은 작은 크기)
   if (world.exit) dot(world.exit, exitOpen() ? '#ffe8a0' : '#6a6070', 2);
   if (tick % 30 < 20) dot(katsu, '#ffffff', 2);
   // 카메라가 보는 범위
