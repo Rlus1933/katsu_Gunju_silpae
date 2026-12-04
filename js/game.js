@@ -211,7 +211,7 @@ function sceneTrack() {
   switch (state) {
     case 'title': case 'naming': return 'title';
     case 'intro': case 'result': case 'hub': return 'hub';
-    case 'play': return world && world.idx === STAGES.length - 1 && world.final ? 'boss' : 'stage';
+    case 'play': return world && ((world.idx === STAGES.length - 1 && world.final) || (world.mb && !world.mb.dead)) ? 'boss' : 'stage';
     case 'ending': return 'ending';
     default: return null;            // 군주 실패 화면은 조용히
   }
@@ -710,11 +710,21 @@ function placeSafely(e) {
   }
   if (best) { e.x = best.x; e.y = best.y; }
 }
+// 라운드 난이도: 라운드가 오를수록 적이 강해짐 (idx = 0~12)
+//   체력 +10%씩, 이동 속도 +2.5%씩, 공격 빈도(쿨타임 줄어드는 속도) +3%씩, 9라운드부터 공격력 +1
+function enemyLevel() { return world.kind === 'stage' ? world.idx : 0; }
+function scaledStats(type, idx) {
+  const d = ENEMY[type];
+  if (!idx || type === 'boss') return null;
+  return Object.assign({}, d, { speed: d.speed * (1 + idx * 0.025), dmg: d.dmg + (idx >= 8 ? 1 : 0) });
+}
 function createEnemy(type, x, y) {
   const d = ENEMY[type];
-  const scale = 1 + (world.kind === 'stage' ? world.idx * 0.08 : 0);
+  const idx = enemyLevel();
+  const scale = 1 + idx * 0.1;
   const hp = Math.round(d.hp * (type === 'boss' ? 1 : scale));
   return {
+    stats: scaledStats(type, idx), tempo: type === 'boss' ? 1 : 1 + idx * 0.03,
     id: nextId++, type, x, y, w: d.w, h: d.h, vx: 0, vy: 0, hp, maxHp: hp, face: -1, onGround: false,
     hurtT: 0, spawnT: 30, state: 'idle', t: rand(20, 60), cd: rand(30, 90), atkCd: rand(20, 50), wind: 0,
     dead: false, aggro: true, group: -1, poisonT: 0, poisonDmg: 0, dropT: 0, tagsNow: null, phase: 1,
@@ -776,8 +786,10 @@ function heuksuHit(h, e, base, opt = {}) {
   hurtEnemy(e, dmg, Math.sign(cxOf(e) - cxOf(h)) || 1, weak, h, opt.knock || 1);
 }
 function hurtEnemy(e, dmg, dir, weak, by, knock = 1) {
+  // 미니보스: 평소엔 단단하고(피해 40%), 기를 모으는 동안엔 거의 안 통하며(25%), 파훼당해 휘청이면 크게 들어감(200%)
+  if (e.mb) dmg = Math.max(1, Math.round(dmg * MB_TAKEN[e.mb.state]));
   e.hp -= dmg; e.hurtT = 8;
-  const heavy = ['knight', 'boss', 'captain'].includes(e.type);
+  const heavy = ['knight', 'boss', 'captain'].includes(e.type) || !!e.mb;
   e.vx = dir * (heavy ? 0.6 : 1.8) * knock;
   if (!ENEMY[e.type].fly && !heavy) e.vy = Math.min(e.vy, -1.2);
   if (!e.aggro) aggroGroup(e);
@@ -806,6 +818,11 @@ function killEnemy(e, by) {
   const gc = elite ? 6 : (Math.random() < 0.6 ? 1 + Math.floor(Math.random() * 2) : 0);
   for (let i = 0; i < gc; i++) world.pickups.push({ kind: 'gold', amount: elite ? 5 : 2 + Math.floor(Math.random() * 3), x: cxOf(e) + rand(-6, 6), y: cyOf(e), vx: rand(-1.2, 1.2), vy: rand(-2.8, -1), w: 5, h: 5, onGround: false, life: 1200 });
   if (e.type === 'boss') winStage();
+  if (e.mb) {                                                  // 미니보스를 쓰러뜨리면 라운드 클리어
+    world.mbDone = true;
+    chatLog('안내', `미니보스 「${e.mb.def.name}」을(를) 쓰러뜨렸어요!`, '#ffe066');
+    winStage();
+  }
 }
 // 흑수 경험치: 레벨이 오르면 능력치를 다시 계산
 function gainXp(h, n) {
@@ -1772,6 +1789,14 @@ function drawCommandMarks() {
   for (const m of world.marks || []) if (!m.done) list.push(m);
   for (const m of list) drawMark(m);
 }
+// 미니보스가 큰 공격을 준비 중이면 머리 위에 (화면 맨 위라 가려지면 옆에) '!' 표시 — 캐릭터들보다 위에 그림
+function drawMinibossMark() {
+  const e = world.mb;
+  if (!e || e.dead || e.mb.state !== 'tell') return;
+  const top = e.y - 12 < world.cam.y + 66;                    // 머리 위가 화면 위 상태 표시에 가려지면 옆에 표시
+  const side = cxOf(e) - world.cam.x > W / 2 ? -1 : 1;
+  drawMark({ x: top ? cxOf(e) + side * (e.w / 2 + 14) : cxOf(e), y: top ? Math.max(cyOf(e), world.cam.y + 66) : e.y - 12, who: e.mb.def.who, cmd: e.mb.def.cmd, noBubble: true });
+}
 function drawMark(m) {
   const K = katsu, A = HEUKSU[m.who].accent;
   const bob = Math.sin(tick * 0.09) * 2;
@@ -1788,8 +1813,8 @@ function drawMark(m) {
   vCircle('rgba(255,255,255,0.18)', x - 2, y - 2.5, 3.5);
   vRound('#ffffff', x - 1.4, y - 5.5, 2.8, 7.2, 1.2);     // 느낌표 막대
   vCircle('#ffffff', x, y + 4.4, 1.5);                    // 느낌표 점
-  // 가까이 오면 말풍선: 누구에게, 뭐라고
-  if (dist < 170) {
+  // 가까이 오면 말풍선: 누구에게, 뭐라고 (미니보스는 화면 위 체력바 아래에 따로 표시)
+  if (dist < 170 && !m.noBubble) {
     const known = save.team.includes(m.who);
     const l1 = known ? `${heuksuName(m.who)}에게 명령해 보세요` : `${heuksuName(m.who)}의 힘이 필요해요`;
     const l2 = `엔터 → "${m.cmd}"`;
@@ -1816,9 +1841,14 @@ function crossesObstacle(x0, y0, x1, y1) {
 
 /* ---------- 16. 적 AI ---------- */
 function updateEnemy(e) {
-  const d = ENEMY[e.type];
+  const d = e.stats || ENEMY[e.type];                         // 라운드에 맞게 강해진 능력치
   if (tick % 15 === 0 && !bodyFree(e.x, e.y, e.w, e.h)) placeSafely(e);
   if (e.spawnT > 0) { e.spawnT--; return; }
+  if (e.mb && updateMiniboss(e)) {                             // 미니보스가 큰 공격을 준비하는 중: 제자리에서 기를 모음
+    e.vx *= 0.6;
+    if (d.fly) { e.vy *= 0.8; moveBody(e, true); } else { e.vy = Math.min(e.vy + GRAVITY, 6); moveBody(e, false); }
+    return;
+  }
   if (e.stunT > 0) {                                           // 인의 포효에 얼어붙음
     e.stunT--; e.vx *= 0.8;
     if (ENEMY[e.type].fly) moveBody(e, true); else { e.vy = Math.min(e.vy + GRAVITY, 6); moveBody(e, false); }
@@ -1826,7 +1856,8 @@ function updateEnemy(e) {
   }
   if (e.hurtT > 0) e.hurtT--;
   if (e.dropT > 0) e.dropT--;
-  e.cd--; e.atkCd--;
+  const tempo = e.tempo || 1;                                  // 라운드가 높을수록 공격 준비가 빨라짐
+  e.cd -= tempo; e.atkCd -= tempo;
   // 독 피해 (갑옷 무시)
   if (e.poisonT > 0) {
     e.poisonT--;
@@ -1893,7 +1924,7 @@ function groundNav(e, dx, dy) {
 }
 function enemyStrike(e, tgt) {
   const reach = { x: e.x - 5, y: e.y - 4, w: e.w + 10, h: e.h + 8 };
-  const dmg = ENEMY[e.type].dmg;
+  const dmg = (e.stats || ENEMY[e.type]).dmg;
   const dir = e.face;
   if (overlap(reach, katsu)) hurtKatsu(dmg, dir);
   for (const h of world.heuksu) if (h.down <= 0 && overlap(reach, h)) hurtHeuksu(h, dmg + 1, dir);
@@ -2161,7 +2192,7 @@ function updateStage() {
     const b = info.beacon;
     const inBeacon = cxOf(katsu) > b[0] * T && cxOf(katsu) < (b[0] + b[2]) * T && katsu.y + katsu.h > b[1] * T && katsu.y < (b[1] + b[3]) * T;
     if (inBeacon) world.survive++;
-    if (--world.endlessT <= 0) {
+    if (!world.mb && --world.endlessT <= 0) {
       world.endlessT = Math.max(110, 260 - world.survive / 20);
       const [p, list] = pick(info.endless);
       if (world.enemies.filter(e => !e.dead).length < 18) spawnAt(info.spawns[p], list);
@@ -2183,6 +2214,7 @@ function exitOpen() {
 }
 function goalText() {
   const S = world.stage;
+  if (world.mb && !world.mb.dead) return `목표: 미니보스 「${world.mb.mb.def.name}」 쓰러뜨리기`;
   const alive = world.enemies.filter(e => !e.dead);
   switch (S.req) {
     case 'all': return alive.length ? `목표: 적 전멸 (${alive.length} 남음)` : '목표: 출구로 가세요 →';
@@ -2201,8 +2233,121 @@ function goalText() {
   }
   return '';
 }
+/* ---------- 미니보스: 등장 · 패턴 · 파훼 ----------
+   싸움(fight) → 큰 공격 준비(tell, '!' 표시) → 파훼 성공이면 휘청임(groggy) / 실패면 큰 공격 → 다시 싸움 */
+const MB_TAKEN = { fight: 0.4, tell: 0.25, groggy: 2 };   // 상태별로 받는 피해 배율
+// 미니보스 체력: 라운드가 오를수록 동료가 늘어 화력이 세지므로 그만큼 크게 늘림
+function minibossHp(idx) { return Math.round((80 + idx * 28) * (1 + idx * 0.65)); }
+function spawnMiniboss() {
+  const idx = world.idx, d = ENEMY[MINIBOSS[idx].base];
+  let def = MINIBOSS[idx];
+  if (!world.heuksu.some(h => h.id === def.who)) def = Object.assign({}, def, { who: 'jin', cmd: MINIBOSS[0].cmd, words: MINIBOSS[0].words, ok: MINIBOSS[0].ok });   // 담당 흑수가 없으면 진이 대신
+  const e = createEnemy(def.base, 0, 0);
+  e.w = Math.round(d.w * def.k); e.h = Math.round(d.h * def.k);
+  // 주인공 앞쪽(맵 안쪽 방향)으로 조금 떨어진, 발 디딜 수 있는 곳에 나타남
+  // (맵 맨 위 천장 근처는 화면 위 상태 표시에 가려지므로 피함)
+  const dir = cxOf(katsu) > world.map.w * T / 2 ? -1 : 1;
+  e.x = clamp(cxOf(katsu) + dir * 70 - e.w / 2, T, world.map.w * T - T - e.w);
+  e.y = d.fly ? katsu.y - 30 : katsu.y + katsu.h - e.h;
+  for (const off of [70, 100, 50, 130, -70, -100, 160, -130]) {
+    const sx = clamp(cxOf(katsu) + dir * off, 2 * T, world.map.w * T - 2 * T);
+    const spot = findStand(sx, Math.max(katsu.y - 24, 60), 24);
+    if (!spot || spot.y - e.h - (d.fly ? 24 : 0) < 54) continue;
+    const nx = spot.x - e.w / 2, ny = spot.y - e.h - (d.fly ? 24 : 0);
+    if (!bodyFree(nx, ny, e.w, e.h)) continue;
+    e.x = nx; e.y = ny; break;
+  }
+  e.hp = e.maxHp = minibossHp(idx);                                       // 라운드(=동료 수)가 높을수록 튼튼함
+  e.stats = Object.assign({}, d, { speed: d.speed * (0.85 + idx * 0.02), dmg: d.dmg + 1 + (idx >= 6 ? 1 : 0) });
+  e.tempo = 1 + idx * 0.03;
+  e.tagsNow = [...new Set(d.tags.concat(['elite']))];
+  e.mb = { def, state: 'fight', t: 240, fightLen: Math.round(60 * (8 - idx * 0.15)), tellLen: Math.round(60 * (5.5 - idx * 0.15)), tellMax: 1 };
+  e.spawnT = 50; e.aggro = true;
+  placeSafely(e);
+  world.enemies.push(e);
+  world.mb = e;
+  world.shake = 6; sfx.boom();
+  banner(`미니보스 「${def.name}」 등장!`);
+  chatLog('안내', `미니보스 「${def.name}」! 큰 공격을 준비할 때 '!'가 뜨면 ${heuksuName(def.who)}에게 "${def.cmd}" 라고 명령해 파훼하세요.`, '#ffb04a');
+}
+// 매 프레임 패턴 진행. 기를 모으는 중(tell)이면 true를 돌려 다른 행동을 멈춤
+function updateMiniboss(e) {
+  const M = e.mb;
+  if (M.state === 'fight') {
+    const key = world.heuksu.find(h => h.id === M.def.who);
+    if (--M.t <= 0 && key && key.down > 0) M.t = 30;          // 파훼 담당 흑수가 쓰러져 있으면 큰 공격을 미룸 (일어날 때까지)
+    if (M.t <= 0) {
+      M.state = 'tell'; M.t = M.tellLen; M.tellMax = M.tellLen;
+      banner(`${M.def.name}: ${M.def.tell}`); world.banner.t = 100;   // '!' 말풍선을 오래 가리지 않게 짧게
+      chatLog('미니보스', `${M.def.tell} → ${heuksuName(M.def.who)}에게 "${M.def.cmd}" (${Math.ceil(M.tellLen / 60)}초 안에!)`, '#ffb04a');
+      sfx.order();
+    }
+    return false;
+  }
+  if (M.state === 'tell') {
+    if (tick % 4 === 0) world.parts.push({ x: cxOf(e) + rand(-e.w / 2, e.w / 2), y: e.y + e.h, vx: 0, vy: -rand(0.4, 1), life: 20, max: 20, color: '#ff7a5a', size: 1, grav: 0 });
+    if (--M.t <= 0) minibossFail(e);
+    return M.state === 'tell';
+  }
+  if (M.state === 'groggy' && --M.t <= 0) { M.state = 'fight'; M.t = M.fightLen; }
+  return false;
+}
+// 파훼 성공: 정해진 흑수가 미니보스 곁으로 뛰어들어 일격 → 5초 동안 휘청임 (받는 피해 1.5배)
+function counterMiniboss(h) {
+  const e = world.mb, M = e.mb;
+  shadowStep(h, cxOf(e) - (e.face || 1) * (e.w / 2 + 6), e.y + e.h);
+  h.face = Math.sign(cxOf(e) - cxOf(h)) || 1;
+  M.state = 'groggy'; M.t = 300; e.stunT = 300; e.wind = 0;
+  hurtEnemy(e, Math.max(2, Math.round(e.maxHp * 0.06)), h.face, true, h, 0.5);  // 휘청임 2배가 붙어 최대 체력의 약 12%
+  burst(cxOf(e), cyOf(e), HEUKSU[h.id].accent, 22, 2.4);
+  world.shake = 5; sfx.solve();
+  banner(`파훼 성공! ${M.def.name}이(가) 휘청인다!`);
+  sayLog(h, M.def.ok);
+}
+// 파훼 실패: 미니보스마다 정해진 큰 공격이 터짐
+function minibossFail(e) {
+  const M = e.mb, def = M.def, idx = world.idx;
+  M.state = 'fight'; M.t = M.fightLen;
+  banner(`파훼 실패! ${def.failText}`);
+  chatLog('미니보스', def.failText, '#ff9a8a');
+  const cx = cxOf(e), cy = cyOf(e);
+  switch (def.fail) {
+    case 'slam': {        // 주변 강타: 가까운 주인공과 흑수가 큰 피해
+      world.shake = 9; sfx.boom();
+      for (let a = 0; a < 24; a++) world.parts.push({ x: cx, y: cy, vx: Math.cos(a / 24 * Math.PI * 2) * 3, vy: Math.sin(a / 24 * Math.PI * 2) * 1.6, life: 22, max: 22, color: '#ff7a5a', size: 2, grav: 0 });
+      if (Math.hypot(cxOf(katsu) - cx, cyOf(katsu) - cy) < 100) hurtKatsu(1 + (idx >= 6 ? 1 : 0), Math.sign(cxOf(katsu) - cx) || 1);
+      for (const h of world.heuksu) if (h.down <= 0 && Math.hypot(cxOf(h) - cx, cyOf(h) - cy) < 100) hurtHeuksu(h, 3 + Math.round(idx * 0.6), Math.sign(cxOf(h) - cx) || 1);
+      break;
+    }
+    case 'heal': {        // 체력 회복
+      const n = Math.round(e.maxHp * 0.2);
+      e.hp = Math.min(e.maxHp, e.hp + n);
+      popText(cx, e.y - 8, '+' + n, '#7dffa0', 8); burst(cx, cy, '#7dffa0', 16, 1.6); sfx.pick();
+      break;
+    }
+    case 'summon':        // 부하 소환
+      spawnAt([Math.floor(cx / T), Math.floor((e.y + e.h) / T) - 1], def.adds || ['thief', 'thief']);
+      sfx.boom();
+      break;
+    case 'volley': {      // 화살(창) 세례: 주인공 쪽으로 여러 발
+      const kx = cxOf(katsu) - cx, ky = cyOf(katsu) - (e.y + 4), kd = Math.hypot(kx, ky) || 1;
+      for (let i = -3; i <= 3; i++) {
+        const a = Math.atan2(ky, kx) + i * 0.13;
+        world.projs.push({ kind: 'arrow', team: 'enemy', x: cx, y: e.y + 4, w: 6, h: 2, vx: Math.cos(a) * 3.4, vy: Math.sin(a) * 3.4, dmg: 1, life: 160 });
+      }
+      sfx.shoot ? sfx.shoot() : sfx.boom();
+      void kd;
+      break;
+    }
+  }
+}
 function winStage() {
   if (world.won) return;
+  // 1~12라운드: 클리어 조건을 채우면 마지막으로 미니보스가 나타남 (쓰러뜨려야 진짜 클리어)
+  if (world.kind === 'stage' && world.final && MINIBOSS[world.idx] && !world.mbDone) {
+    if (!world.mb) spawnMiniboss();
+    return;
+  }
   world.won = 120;
   world.enemies.forEach(e => { if (!e.dead) { e.dead = true; burst(cxOf(e), cyOf(e), ENEMY[e.type].color, 8, 1.6); } });
   world.projs = [];
@@ -2266,7 +2411,7 @@ function buildHub() {
   map.plat(62, 15, 10); map.plat(80, 15, 10);
   world = {
     kind: 'hub', map, theme: THEMES.slum, enemies: [], heuksu: [], projs: [], parts: [], texts: [], pickups: [], chests: [], clones: [],
-    zones: [], time: 0, cam: { x: 0, y: 0 }, shake: 0, banner: null, dying: 0, won: 0, petCount: 0,
+    zones: [], time: 0, cam: { x: 0, y: 0 }, shake: 0, banner: null, dying: 0, won: 0, petCount: 0, mb: null, mbDone: false,
     deco: makeDeco('slum', 100 * T, 77), fire: { x: 56 * T, y: 20 * T },
     merchant: { x: 11 * T, y: 20 * T - 12, w: 12, h: 12 },
     healer: { x: 33 * T, y: 20 * T - 12, w: 12, h: 12 },
@@ -3544,7 +3689,21 @@ function drawHeuksu(h, ox, oy) {
   ctx.restore();
 }
 
+// 미니보스: 원래 모양을 발밑 기준으로 크게 키워서 그리고, 왕관·'!' 표시·남은 시간 막대를 더함
+function drawMiniboss(e) {
+  const M = e.mb, k = M.def.k, d = ENEMY[e.type];
+  const fx = cxOf(e), fy = e.y + e.h;                          // 발밑 가운데 (확대 기준점)
+  const p = Object.assign({}, e, { mb: null, w: d.w, h: d.h, x: fx - d.w / 2, y: fy - d.h, hp: e.maxHp, wind: M.state === 'tell' ? 1 : e.wind });
+  ctx.save(); ctx.translate(fx, fy); ctx.scale(k, k); ctx.translate(-fx, -fy);
+  drawEnemy(p);
+  ctx.restore();
+  if (e.spawnT > 0) return;
+  // 왕관 (미니보스 표시)
+  const cy = e.y - 5 + Math.sin(tick * 0.08);
+  vPath('#ffd84a', () => { ctx.moveTo(fx - 5, cy + 3); ctx.lineTo(fx - 5, cy - 1); ctx.lineTo(fx - 2.5, cy + 1); ctx.lineTo(fx, cy - 2.5); ctx.lineTo(fx + 2.5, cy + 1); ctx.lineTo(fx + 5, cy - 1); ctx.lineTo(fx + 5, cy + 3); ctx.closePath(); });
+}
 function drawEnemy(e) {
+  if (e.mb) return drawMiniboss(e);
   const d = ENEMY[e.type];
   if (e.stunT > 0) for (let k = 0; k < 3; k++) { const a = tick * 0.15 + k * 2.1; text('✦', cxOf(e) + Math.cos(a) * 6, e.y - 9 + Math.sin(a) * 2, 5, '#ffe066', 'center', false); }
   const x = Math.round(e.x), y = Math.round(e.y), w = e.w, h = e.h;
@@ -3904,6 +4063,7 @@ function drawWorldScene() {
   ctx.globalAlpha = 1;
   for (const t of world.texts) { ctx.globalAlpha = clamp(t.life / 20, 0, 1); text(t.str, t.x, t.y, t.size, t.color, 'center'); }
   ctx.globalAlpha = 1;
+  if (world.kind === 'stage') drawMinibossMark();
   ctx.restore();
 }
 
@@ -3939,7 +4099,22 @@ function drawHUD() {
   text(`ROUND ${world.idx + 1}/13 · ${world.stage.name} (${world.area + 1}/${world.areaTotal})`, W - 5, 3, 7, '#e8e0f0', 'right');
   text(goalText(), W - 5, 13, 6.5, '#ffe8a0', 'right');
   drawMinimap();
-  if (world.banner) { ctx.globalAlpha = clamp(world.banner.t / 30, 0, 1); text(world.banner.text, W / 2, 52, 10, '#fff', 'center'); ctx.globalAlpha = 1; }
+  if (world.mb && !world.mb.dead && world.mb.spawnT <= 0) {           // 미니보스 체력바
+    const e = world.mb, M = e.mb, bw = 110, bx = W / 2 - bw / 2;
+    const st = M.state === 'tell' ? ' · 큰 공격 준비!' : M.state === 'groggy' ? ' · 휘청임' : '';
+    text(`미니보스 ${M.def.name}${st}`, W / 2, 22, 6.5, M.state === 'tell' ? '#ff9a8a' : '#ffd84a', 'center');
+    px(bx - 1, 31, bw + 2, 5, '#120c18'); px(bx, 32, bw, 3, '#4a1a24');
+    px(bx, 32, Math.max(0, Math.round(bw * e.hp / e.maxHp)), 3, M.state === 'groggy' ? '#ffe066' : '#e8484f');
+    if (M.state === 'tell') {                                          // 지금 해야 할 명령 + 남은 시간
+      const A = HEUKSU[M.def.who].accent, l2 = `엔터 → "${M.def.cmd}"`;
+      ctx.font = `7.5px ${FONT}`; const tw = ctx.measureText(fmt(l2)).width + 14;
+      const fx = Math.round(W / 2 - tw / 2), blink = tick % 30 < 15;
+      frame(fx, 38, tw, 14, 'rgba(20,14,30,0.94)', blink ? A : '#ffffff');
+      text(l2, W / 2, 41, 7.5, '#ffe8a0', 'center', false);
+      px(fx + 2, 49, Math.max(1, (tw - 4) * M.t / M.tellMax), 1, M.t / M.tellMax < 0.35 ? '#ff5a5a' : A);
+    }
+  }
+  if (world.banner) { ctx.globalAlpha = clamp(world.banner.t / 30, 0, 1); text(world.banner.text, W / 2, world.mb && !world.mb.dead ? 58 : 52, 10, '#fff', 'center'); ctx.globalAlpha = 1; }
   drawObstacleHelp();
   // 지금 켜져 있는 능력 효과
   const fx = [];
@@ -3949,7 +4124,7 @@ function drawHUD() {
   if (world.ride) fx.push('오를 타는 중');
   if (fx.length) text(fx.join(' · '), W - 5, 74, 6.5, '#9ad8ff', 'right');
   if (chatOpen) text('명령 중 · 시간이 느려져요', W / 2, 40, 7, '#9ad8ff', 'center');
-  else if (world.time < 600 && world.idx === 0 && !(world.ob && world.ob.tipped && !world.ob.solved)) text('엔터: 명령하기', W / 2, 30, 7, '#9ad8ff', 'center');
+  else if (world.time < 600 && world.idx === 0 && !world.mb && !(world.ob && world.ob.tipped && !world.ob.solved)) text('엔터: 명령하기', W / 2, 30, 7, '#9ad8ff', 'center');
 }
 function drawMinimap() {
   const m = world.map;

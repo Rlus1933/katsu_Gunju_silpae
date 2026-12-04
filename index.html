@@ -259,6 +259,7 @@
         <button type="button" data-tab="basic" class="on">조작</button>
         <button type="button" data-tab="cmd">명령하기</button>
         <button type="button" data-tab="mark">! 표시 · 관문</button>
+        <button type="button" data-tab="boss">미니보스</button>
         <button type="button" data-tab="skill">흑수 능력</button>
         <button type="button" data-tab="grow">성장 · 휴식처</button>
       </nav>
@@ -315,6 +316,26 @@
           </div>
           <h3>높은 벽</h3>
           <p>점프로 못 넘는 벽은 <span class="ex">묘, 나를 벽 너머로 데려다 줘</span> 라고 하면 묘가 업고 뛰어넘어요.</p>
+        </section>
+
+        <section data-page="boss" hidden>
+          <h3>라운드 마지막의 미니보스</h3>
+          <ul>
+            <li>1~12라운드는 클리어 조건을 채우면 마지막에 <b>미니보스</b>가 나타나요. 쓰러뜨려야 라운드를 깰 수 있어요. (13라운드는 최종 보스)</li>
+            <li>미니보스는 평소엔 단단해서 피해가 <b>40%</b>만 들어가요.</li>
+            <li>가끔 <b>큰 공격을 준비</b>해요. 머리 위에 <b>! 표시</b>가 뜨고, 화면 위에 <b>누구에게 뭐라고</b> 명령할지와 남은 시간이 나와요.</li>
+            <li>시간 안에 그 흑수에게 명령하면 <b>파훼 성공</b>: 흑수가 뛰어들어 일격을 넣고, 미니보스가 5초 동안 <b>휘청여</b> 피해를 <b>2배</b>로 받아요.</li>
+            <li>놓치면 <b>파훼 실패</b>: 내려치기 · 체력 회복 · 부하 부르기 · 화살 세례 중 미니보스마다 정해진 큰 공격이 터져요.</li>
+            <li>파훼를 맡은 흑수가 쓰러져 있으면 미니보스는 큰 공격을 미루고 기다려요.</li>
+          </ul>
+          <h3>파훼 명령 (라운드마다 새로 합류한 흑수)</h3>
+          <div class="chips">
+            <span>1 진, 불 뿜어</span><span>2 술, 냄새로 찾아 물어</span><span>3 축, 내려쳐</span><span>4 묘, 뛰어올라 베어</span>
+            <span>5 자, 쥐떼 풀어</span><span>6 오, 들이받아</span><span>7 유, 달려들어 베어</span><span>8 미, 돌진해서 부숴</span>
+            <span>9 사, 독 물려</span><span>10 해, 내려찍어</span><span>11 인, 덮쳐</span><span>12 신, 봉으로 찔러</span>
+          </div>
+          <h3>라운드가 오를수록 강해지는 적</h3>
+          <p>라운드마다 적의 체력 +10%, 이동 속도 +2.5%, 공격 빈도 +3%씩 늘고, 9라운드부터는 공격력도 1 올라요.</p>
         </section>
 
         <section data-page="skill" hidden>

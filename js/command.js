@@ -146,7 +146,9 @@ function parseClause(text) {
   if (c.tag === 'flying' && !atk && !c.type && /(하늘|공중)/.test(text) && !/박쥐|날아|날짐승/.test(text)) { c.tag = null; if (!c.zone && !c.dir) c.dir = 'up'; }
 
   c.transform = WORDS.transform.test(text);
-  if (world && world.ob && !world.ob.solved && world.ob.words.test(text)) c.act = 'task';   // 관문 ("축, 바위 부숴" 등)
+  const mb = world && world.mb && !world.mb.dead && world.mb.mb.state === 'tell' ? world.mb.mb.def : null;
+  if (mb && (c.who.includes(mb.who) ? (mb.words.test(text) || atk) : (!c.who.length && mb.words.test(text)))) c.act = 'counter';   // 미니보스 파훼 ("진, 불 뿜어" 등)
+  else if (world && world.ob && !world.ob.solved && world.ob.words.test(text)) c.act = 'task';   // 관문 ("축, 바위 부숴" 등)
   else if (world && world.ride && /(내려\s?줘|내릴|내려\s?줄래|그만\s?태워|하차)/.test(text)) c.act = 'dismount';   // "오, 내려 줘"
   else if (world && (c.util = findUtil(text, c.who))) c.act = 'util';               // 흑수 능력 ("오, 태워 줘", "축, 나를 던져 올려" ...)
   else if (WORDS.carry.test(text)) c.act = 'carry';                                    // "묘, 나를 벽 너머로 데려다 줘"
@@ -382,7 +384,7 @@ function executeCommand(text) {
     downed.forEach(h => chatLog('안내', `${heuksuName(h.id)}은(는) 쓰러져 있어 움직일 수 없어요.`, '#a89cb8'));
     who = who.filter(h => h.down <= 0);
     // 타고 있는 오에게 다른 일을 시키면: 먼저 내리라고 안내
-    if (riding && who.includes(riding) && !['util', 'dismount'].includes(c.act)) {
+    if (riding && who.includes(riding) && !['util', 'dismount', 'counter'].includes(c.act)) {
       chatLog('안내', `${jo(heuksuName('o'), '을', '를')} 타고 있어서 그 명령은 할 수 없어요. 먼저 "오, 내려 줘" 라고 한 뒤에 명령하세요.`, '#ffe066');
       who = who.filter(h => h !== riding);
       if (!who.length && !c.all && !c.rest) continue;
@@ -417,6 +419,16 @@ function executeCommand(text) {
       if (h.utilCd > 0) { chatLog('안내', `「${U.name}」은(는) ${Math.ceil(h.utilCd / 60)}초 뒤에 다시 쓸 수 있어요.`, '#a89cb8'); continue; }
       const err = useUtil(h);
       if (err) { chatLog('안내', err, '#a89cb8'); continue; }
+      applied = true;
+      continue;
+    }
+    if (c.act === 'counter') {
+      // 미니보스 파훼: 정해진 흑수가 큰 공격 준비 중에 명령을 받아야 함
+      const def = world.mb.mb.def, need = world.heuksu.find(h => h.id === def.who);
+      if (!need) { chatLog('안내', `${jo(heuksuName(def.who), '이', '가')} 아직 동료가 아니에요.`, '#a89cb8'); continue; }
+      if (need.down > 0) { if (!downed.includes(need)) chatLog('안내', `${jo(heuksuName(def.who), '이', '가')} 쓰러져 있어 파훼할 수 없어요!`, '#a89cb8'); continue; }
+      if (need === riding) dismount();                            // 타고 있던 오에게 파훼를 시키면 자동으로 내림
+      counterMiniboss(need);
       applied = true;
       continue;
     }

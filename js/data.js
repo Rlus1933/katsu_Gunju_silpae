@@ -592,6 +592,39 @@ const OBSTACLES = {
         words: /(결계|봉인|여의주)/, cmd: '진, 결계 깨', why: '가짜 군주의 결계는 진의 여의주로만 깰 수 있어요.', done: '진의 여의주가 빛나며 결계가 깨졌다!' },
 };
 
+/* ---------- 미니보스: 1~12라운드 마지막에 나타나는 강한 적 ----------
+   라운드의 클리어 조건을 채우면(출구 도착·적 전멸·버티기 등) 그 자리에 등장하고, 쓰러뜨려야 라운드를 깸.
+   몇 초마다 큰 공격을 준비하며 '!'를 띄움 → 그동안 정해진 흑수(who)에게 명령(words)하면 파훼 성공
+   (보스가 휘청이며 큰 피해, 5초 동안 기절해 받는 피해 1.5배). 제때 못 하면 실패 효과(fail)가 터짐.
+   base: 모습과 움직임을 빌려 올 적 종류 / k: 크기 배율 / adds: 'summon' 실패 때 부르는 부하
+   fail: slam(주변 강타) · heal(체력 회복) · summon(부하 소환) · volley(화살 세례) */
+const MINIBOSS = [
+  { name: '골목 왕초',        base: 'thief',   k: 1.6, who: 'jin',  cmd: '진, 불 뿜어',          words: /(불|숨결|뿜|태워)/,
+    tell: '몽둥이를 크게 치켜들었다!',       fail: 'slam',   failText: '몽둥이로 땅을 내리쳤다!',   ok: '...태워 주마.' },
+  { name: '장터 소매치기 두목', base: 'thief', k: 1.6, who: 'sul',  cmd: '술, 냄새로 찾아 물어',  words: /(냄새|찾아|물어|쫓아)/,
+    tell: '연막 속에 숨어 상처를 핥는다!',   fail: 'heal',   failText: '연막 속에서 체력을 되찾았다!', ok: '킁킁, 거기 있죠? 왈!' },
+  { name: '하수도 왕슬라임',  base: 'slime',   k: 1.6, who: 'chuk', cmd: '축, 내려쳐',            words: /(내려쳐|내리쳐|때려|부숴|터뜨|쳐)/,
+    tell: '몸을 잔뜩 부풀렸다!',             fail: 'summon', failText: '몸이 갈라져 새끼 슬라임이 쏟아졌다!', adds: ['slime', 'slime', 'slime'], ok: '...터뜨린다.' },
+  { name: '안개 숲 큰박쥐',   base: 'bat',     k: 1.6, who: 'myo',  cmd: '묘, 뛰어올라 베어',     words: /(뛰어|베어|점멸|올라|베)/,
+    tell: '높이 날아올라 초음파를 모은다!',  fail: 'slam',   failText: '귀를 찢는 초음파가 퍼졌다!', ok: '위로 도망쳐도 소용없어!' },
+  { name: '도깨비 대장',      base: 'spear',   k: 1.5, who: 'ja',   cmd: '자, 쥐떼 풀어',         words: /(쥐떼|분신|풀어|덮쳐|물어)/,
+    tell: '방망이를 휘둘러 도깨비들을 부른다!', fail: 'summon', failText: '도깨비들이 굴에서 뛰쳐나왔다!', adds: ['thief', 'thief', 'bat'], ok: '우리 쪽수가 더 많지롱~' },
+  { name: '다리 지기 방패장', base: 'shield',  k: 1.5, who: 'o',    cmd: '오, 들이받아',          words: /(들이받|돌격|받아|부딪|돌진)/,
+    tell: '거대한 방패를 세우고 몸을 웅크렸다!', fail: 'slam', failText: '방패로 모두를 밀쳐 냈다!', ok: '방패째로 날려 주지!' },
+  { name: '수로의 명사수',    base: 'archer',  k: 1.6, who: 'yu',   cmd: '유, 달려들어 베어',     words: /(베어|베라|달려들|연속|싸워)/,
+    tell: '활시위를 끝까지 당겨 화살 비를 겨눈다!', fail: 'volley', failText: '화살이 비처럼 쏟아졌다!', ok: '활 따위 내 칼이 더 빨라!' },
+  { name: '성벽 파수장',      base: 'knight',  k: 1.35, who: 'mi',  cmd: '미, 돌진해서 부숴',     words: /(돌진|부숴|들이받|밀어|부수)/,
+    tell: '갑옷을 단단히 조이고 숨을 고른다!', fail: 'heal',  failText: '숨을 고르며 상처를 회복했다!', ok: '으아아, 비켜 주세요오!' },
+  { name: '감옥 간수장',      base: 'knight',  k: 1.35, who: 'sa',  cmd: '사, 독 물려',           words: /(독|물려|물어|휘감|채찍)/,
+    tell: '쇠사슬을 머리 위로 크게 돌린다!', fail: 'slam',   failText: '쇠사슬이 사방을 휩쓸었다!', ok: '스으... 갑옷 틈으로 독이 스민다.' },
+  { name: '광장 깃발대장',    base: 'captain', k: 1.3, who: 'hae',  cmd: '해, 내려찍어',          words: /(내려찍|찍어|깔아|짓눌|내리찍)/,
+    tell: '깃발을 높이 흔들어 병사를 부른다!', fail: 'summon', failText: '광장 너머에서 병사들이 몰려왔다!', adds: ['spear', 'shield', 'archer'], ok: '꿀꿀, 깃발째 납작하게!' },
+  { name: '지붕 위 그림자 검객', base: 'thief', k: 1.7, who: 'in',  cmd: '인, 덮쳐',              words: /(덮쳐|덮치|사냥|물어|뛰어들)/,
+    tell: '그림자 속에서 기습을 노린다!',    fail: 'slam',   failText: '그림자에서 튀어나와 모두를 베었다!', ok: '숨어도 냄새는 못 숨기지.' },
+  { name: '정원 수문장',      base: 'captain', k: 1.3, who: 'sin',  cmd: '신, 봉으로 찔러',       words: /(봉|찔러|찌르|늘려|늘어)/,
+    tell: '담장 위로 뛰어올라 창을 겨눈다!', fail: 'volley', failText: '창이 비처럼 쏟아졌다!', ok: '끼끼, 봉이 더 길다!' },
+];
+
 /* ---------- 유물: 보물 상자에서 얻는 고유 능력 (하나씩만 얻음) ---------- */
 const RELICS = [
   { id: 'scale',     name: '용비늘 부적',   desc: '흑수가 받는 피해 -15%',                         color: '#7fb4d2' },
