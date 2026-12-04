@@ -1030,7 +1030,7 @@ function syncRide() {
   if (o.galloping && beat !== o.lastBeat) { o.lastBeat = beat; dust(cxOf(o) - o.face * 9, o.y + o.h, sp > 2 ? 4 : 2); if (beat % 2 === 0) sfx.hoof(); }
 }
 /* ---------- 말이 된 오 그리기 (태우고 있을 때) ----------
-   평소 오의 귀여운 모습(검은 네모 얼굴, 빛나는 두 눈, 삿갓과 귀, 두꺼운 목도리)을 그대로 살리고,
+   평소 오의 귀여운 모습(검은 네모 얼굴, 삿갓과 귀, 두꺼운 목도리)을 살리고 눈은 묘처럼 하나로,
    짧고 통통한 다리 4개로 달리는 작은 조랑말 모습. 목은 길게 빼지 않고 머리를 몸에 바로 붙임.
    좌표: (0, 0) = 두 발 사이 땅, 앞쪽이 +x */
 const HORSE_S = 1;              // 말이 된 오의 크기 배율 (평소 흑수와 비슷한 크기)
@@ -1083,11 +1083,11 @@ function drawRideHorse(h) {
   vRound(st.scarf, 2.4, -11.8 + bob, 8.8, 3, 1.4);
   vLine('rgba(255,255,255,0.14)', 0.3, [3, -11.3 + bob, 10.6, -11.3 + bob]);
   vLine('rgba(0,0,0,0.22)', 0.4, [3, -9.8 + bob, 10.6, -9.9 + bob]);
-  // 얼굴: 삿갓 그늘 + 빛나는 두 눈 (평소 오와 같은 눈, 가끔 깜빡임)
+  // 얼굴: 삿갓 그늘 + 빛나는 외눈 (묘처럼 얼굴 가운데에 눈 하나, 가끔 깜빡임)
   vRound('rgba(0,0,0,0.3)', 3.5, -17.6 + bob, 8, 1.3, 0.6);
   const blink = ((tick + 41) % 230) < 6;
   ctx.save(); ctx.shadowColor = A; ctx.shadowBlur = 4;
-  for (const s2 of [-1, 1]) vPath(A, () => ctx.ellipse(7.5 + s2 * 1.7, -14.6 + bob, 0.55, blink ? 0.25 : 0.85, 0, 0, Math.PI * 2));
+  vPath(A, () => ctx.ellipse(7.5, -14.6 + bob, 0.65, blink ? 0.25 : 0.9, 0, 0, Math.PI * 2));
   ctx.restore();
   // 귀 + 삿갓 (평소 오처럼)
   const hx0 = 7.5, hy0 = -18 + bob;
