@@ -9,7 +9,7 @@
 /* ---------- 1. 낱말 규칙 ---------- */
 const WORDS = {
   guardMe: /(나를|날\s|날$|내\s?곁|내\s?옆|호위)/,
-  attack: /(죽여|죽이|처치|처리|잡아|잡으|공격|쳐라|쳐|베어|베라|없애|박살|해치워|물어|노려|덮쳐|쓸어|끝내|부숴|쫓아|추격|들이받|태워|쏴|쏘아|싸워|싸우|싸움)/,
+  attack: /(죽여|죽이|처치|처리|잡아|잡으|공격|때려|때리|패\s?줘|조져|족쳐|쳐라|쳐|베어|베라|없애|박살|해치워|물어|노려|덮쳐|쓸어|끝내|부숴|쫓아|추격|들이받|태워|쏴|쏘아|싸워|싸우|싸움)/,
   hold: /(맡아|맡겨|맡을|맡고|지켜|막아|막고|사수|담당|버텨|지키|봉쇄|틀어막|가\s?있어|가라|이동|올라가|내려가|가서)/,
   follow: /(따라|모여|돌아와|돌아|집합|이리\s?와|복귀|후퇴|물러)/,
   wait: /(멈춰|기다려|대기|거기\s?있어|가만히|멈추|정지|서\s?있어)/,
@@ -45,7 +45,7 @@ const TAG_WORDS = [
   ['swarm', /(슬라임|잔챙이|떼|무리)/, '무리'],
 ];
 const TYPE_WORDS = [
-  ['goblin', /(보물\s?도깨비|황금\s?도깨비|도깨비를|도깨비\s?잡)/], ['assassin', /(암살자|도망)/], ['captain', /(대장)/], ['boss', /(보스|군주|가짜|왕\s|왕을|왕$)/], ['spear', /(창병)/],
+  ['goblin', /(보물\s?도깨비|황금\s?도깨비|도깨비를|도깨비\s?잡)/], ['assassin', /(암살자|도망)/], ['captain', /(대장)/], ['boss', /(보스|두목|우두머리|군주|가짜|왕\s|왕을|왕$)/], ['spear', /(창병)/],
 ];
 const PICK_WORDS = [
   ['weakest', /(약한|체력이\s?적|다\s?죽어)/], ['strongest', /(강한|센\s?놈|제일\s?센|큰\s?놈|덩치)/], ['nearest', /(가까운|가장\s?가까|코앞|근처)/],
@@ -140,6 +140,11 @@ function parseClause(text) {
   c.rest = WORDS.rest.test(text);
   for (const [t, re] of TAG_WORDS) if (re.test(text)) { c.tag = t; break; }
   for (const [t, re] of TYPE_WORDS) if (re.test(text)) { c.type = t; break; }
+  // 미니보스와 싸우는 중이면 그 이름(또는 끝 낱말: 왕초 · 수문장 …)을 말해도 미니보스를 노림
+  if (world && world.mb && !world.mb.dead) {
+    const nm = world.mb.mb.def.name, last = nm.split(' ').pop();
+    if (text.includes(nm) || text.includes(last)) c.type = 'boss';
+  }
   for (const [p, re] of PICK_WORDS) if (re.test(text)) { c.pick = p; break; }
   // "하늘/공중"은 공격 명령과 함께면 '날아다니는 적', 아니면 위쪽 구역
   const atk = WORDS.attack.test(text);
@@ -266,7 +271,8 @@ function makeFilter(c) {
   const bits = [];
   if (f.zoneName) bits.push(f.zoneName);
   if (f.side) bits.push(DIR_NAME[f.side] + (f.side2 ? ' ' + DIR_NAME[f.side2].replace('쪽', '') : ''));
-  if (f.type) bits.push(ENEMY[f.type].name);
+  if (f.type === 'boss' && world.mb && !world.mb.dead) bits.push(`미니보스 「${world.mb.mb.def.name}」`);
+  else if (f.type) bits.push(ENEMY[f.type].name);
   else if (f.tag) bits.push(TAG_NAME[f.tag]);
   else if (c.pick === 'weakest') bits.push('약한 적');
   else if (c.pick === 'strongest') bits.push('강한 적');
@@ -288,7 +294,8 @@ function enemyMatches(e, f) {
   if (f.side === 'down' && cy < f.pivot.y + 10) return false;
   if (f.side2 === 'up' && cy > f.pivot.y - 18) return false;
   if (f.side2 === 'down' && cy < f.pivot.y + 10) return false;
-  if (f.type && e.type !== f.type) return false;
+  if (f.type === 'boss') { if (e.type !== 'boss' && !e.mb) return false; }      // '보스'는 최종 보스와 미니보스 모두
+  else if (f.type && e.type !== f.type) return false;
   if (f.tag && !enemyTags(e).includes(f.tag)) return false;
   if (Math.hypot(cx - f.pivot.x, cy - f.pivot.y) > f.range) return false;
   return true;
@@ -544,6 +551,7 @@ function executeCommand(text) {
         const team = avail();
         let n = Math.max(1, Math.ceil(targets.length / 3));
         if (c.prio) n += 1;
+        if (f.type === 'boss') n = Math.max(n, Math.ceil(team.length / 2));   // 보스에게는 팀의 절반 이상을 보냄
         n = Math.min(n, Math.max(1, team.length - (team.length >= 3 ? 1 : 0)));
         const picks = pickBest(team, targets, n);
         who = picks.map(p => p.h);
