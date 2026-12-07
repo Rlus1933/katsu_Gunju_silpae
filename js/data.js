@@ -117,15 +117,16 @@ const LINES = {
    keys: 채팅에서 이 적을 가리킬 때 알아듣는 말
 */
 const ENEMY = {
-  slime:    { name: '슬라임',   w: 12, h: 10, hp: 5,   dmg: 1, speed: 0.7, color: '#5fbf5a', dark: '#3d8a3a', tags: ['swarm'],   keys: ['슬라임', '잔챙이'] },
-  thief:    { name: '도적',     w: 9,  h: 10, hp: 5,   dmg: 1, speed: 1.6, color: '#8a7a9a', dark: '#5a4c6a', tags: ['fast'],    keys: ['도적', '빠른'] },
-  bat:      { name: '박쥐',     w: 10, h: 7,  hp: 4,   dmg: 1, speed: 1.0, color: '#8a5ab0', dark: '#5a3a7a', tags: ['flying'],  keys: ['박쥐', '날아', '날짐승', '나는 놈', '하늘', '공중'], fly: true },
-  spear:    { name: '창병',     w: 11, h: 13, hp: 8,   dmg: 1, speed: 0.8, color: '#c0504a', dark: '#8a3330', tags: [],          keys: ['창병', '창'] },
-  shield:   { name: '방패병',   w: 12, h: 13, hp: 10,  dmg: 1, speed: 0.6, color: '#b08a40', dark: '#7a5a28', tags: ['shield'],  keys: ['방패'] },
-  archer:   { name: '궁수',     w: 10, h: 12, hp: 5,   dmg: 1, speed: 0.6, color: '#7a8a3a', dark: '#566228', tags: ['ranged'],  keys: ['궁수', '활', '원거리', '멀리서', '쏘는'] },
-  knight:   { name: '중갑병',   w: 15, h: 16, hp: 20,  dmg: 2, speed: 0.5, color: '#7a8296', dark: '#4e5466', tags: ['armored'], keys: ['중갑', '갑옷', '기사', '단단한'] },
+  slime:    { name: '슬라임',   w: 12, h: 10, hp: 8,   dmg: 1, speed: 0.7, color: '#5fbf5a', dark: '#3d8a3a', tags: ['swarm'],   keys: ['슬라임', '잔챙이'] },
+  thief:    { name: '도적',     w: 9,  h: 10, hp: 8,   dmg: 1, speed: 1.6, color: '#8a7a9a', dark: '#5a4c6a', tags: ['fast'],    keys: ['도적', '빠른'] },
+  bat:      { name: '박쥐',     w: 10, h: 7,  hp: 6,   dmg: 1, speed: 1.0, color: '#8a5ab0', dark: '#5a3a7a', tags: ['flying'],  keys: ['박쥐', '날아', '날짐승', '나는 놈', '하늘', '공중'], fly: true },
+  spear:    { name: '창병',     w: 11, h: 13, hp: 12,  dmg: 1, speed: 0.8, color: '#c0504a', dark: '#8a3330', tags: [],          keys: ['창병', '창'] },
+  shield:   { name: '방패병',   w: 12, h: 13, hp: 15,  dmg: 1, speed: 0.6, color: '#b08a40', dark: '#7a5a28', tags: ['shield'],  keys: ['방패'] },
+  archer:   { name: '궁수',     w: 10, h: 12, hp: 8,   dmg: 1, speed: 0.6, color: '#7a8a3a', dark: '#566228', tags: ['ranged'],  keys: ['궁수', '활', '원거리', '멀리서', '쏘는'] },
+  knight:   { name: '중갑병',   w: 15, h: 16, hp: 30,  dmg: 2, speed: 0.5, color: '#7a8296', dark: '#4e5466', tags: ['armored'], keys: ['중갑', '갑옷', '기사', '단단한'] },
   assassin: { name: '암살자',   w: 10, h: 11, hp: 40,  dmg: 1, speed: 2.1, color: '#4a4a6a', dark: '#2a2a40', tags: ['fast', 'elite'], keys: ['암살자', '도망'] },
   captain:  { name: '경비대장', w: 16, h: 17, hp: 45,  dmg: 2, speed: 0.6, color: '#c09030', dark: '#7a5a1a', tags: ['armored', 'elite'], keys: ['대장', '경비대장'] },
+  goblin:   { name: '보물 도깨비', w: 9, h: 11, hp: 16, dmg: 0, speed: 1.8, color: '#e8c04a', dark: '#a07a2a', tags: ['fast'], keys: ['보물 도깨비', '황금 도깨비'] },
   boss:     { name: '가짜 군주', w: 26, h: 26, hp: 320, dmg: 2, speed: 0.8, color: '#3a3046', dark: '#241d2c', tags: ['boss', 'elite', 'armored'], keys: ['보스', '군주', '가짜', '왕'] },
 };
 

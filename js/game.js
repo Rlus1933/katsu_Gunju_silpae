@@ -222,6 +222,7 @@ const KEYMAP = {
   ArrowLeft: ['left'], KeyA: ['left'], ArrowRight: ['right'], KeyD: ['right'],
   ArrowUp: ['up', 'jump'], KeyW: ['up', 'jump'], Space: ['jump', 'ok'], ArrowDown: ['down'], KeyS: ['down'],
   KeyE: ['interact', 'ok'], KeyJ: ['ok'], KeyX: ['ok'], Enter: ['enter', 'ok'],
+  ShiftLeft: ['dash'], ShiftRight: ['dash'], KeyL: ['dash'], KeyC: ['dash'],
   Escape: ['back'], KeyK: ['back'], KeyN: ['mute'], KeyP: ['pause'], KeyG: ['gift'], KeyB: ['box'],
 };
 const input = {
@@ -524,8 +525,8 @@ function heuksuStats(id) {
     g.cd *= e.cd || 1; g.def *= e.def || 1; g.move *= e.move || 1; g.regen *= e.regen || 1;
     if (e.weak) g.weak = Math.max(g.weak, e.weak);
   }
-  let dmgMul = (1 + lv.atk * 0.25) * (1 + save.rank * 0.05) * (hasItem('seal') ? 1.1 : 1) * (1 + L * 0.06) * (1 + SK * 0.06);
-  return {
+  const dmgMul = (1 + lv.atk * 0.25) * (1 + save.rank * 0.05) * (hasItem('seal') ? 1.1 : 1) * (1 + L * 0.06) * (1 + SK * 0.06);
+  return boonStats({                                // 축복(라운드 한정) 반영 — rogue.js
     maxHp: d.hp + lv.hp * 4 + g.hp + L * 2 + ((save.htonic || {})[id] || 0) * 3,
     dmg: d.dmg * dmgMul + g.atk,
     speed: d.speed * (1 + lv.spd * 0.08) * g.move,
@@ -534,9 +535,9 @@ function heuksuStats(id) {
     regen: g.regen,
     armor: d.armor * (hasRelic('scale') ? 0.85 : 1) * g.def,
     skillCd: 1 - SK * 0.18,                       // 비전 수련: 기술 대기시간 감소
-  };
+  });
 }
-function katsuMaxHp() { return 10 + save.rank * 2 + (hasItem('coat') ? 4 : 0) + (save.tonic || 0) * 2 + (hasRelic('jade') ? 3 : 0); }
+function katsuMaxHp() { return 10 + save.rank * 2 + (hasItem('coat') ? 4 : 0) + (save.tonic || 0) * 2 + (hasRelic('jade') ? 3 : 0) + boonHeroHp(); }
 
 /* ---------- 10. 맵과 물리 ---------- */
 function tileAt(tx, ty) {
@@ -608,7 +609,7 @@ function buildStage(idx, area = 0) {
   const isGen = area < nGen;
   let map, info, S = S0, OB = null;
   if (isGen) {
-    const g = generateArea(idx, area, idx * 1000 + area * 77 + 13);
+    const g = generateArea(idx, area, Math.floor(Math.random() * 1e9));     // 들어갈 때마다 새 지형
     map = g.map; info = g.info;
     S = Object.assign({}, S0, { req: 'none', name: `${S0.name} · ${g.name}` });     // 탐험 구역은 출구까지 가면 통과
   } else {
@@ -656,6 +657,7 @@ function buildStage(idx, area = 0) {
   world.nav = buildNav(map);
   world.ob = OB ? Object.assign({}, OB, { solved: false }) : null;
   banner(`ROUND ${idx + 1} · ${S.name} (${area + 1}/${nGen + 1})`);
+  rogueAfterBuild();                                          // 갈림길 효과 · 정예 · 보물 도깨비 · 기연 (rogue.js)
 }
 
 function createKatsu(x, y) {
@@ -739,6 +741,7 @@ function spawnAt(p, list) {
     const e = createEnemy(type, x, y);
     e.spawnT = 30 + k * 6;
     e.fromWave = true;
+    rogueOnSpawn(e);                                           // 정예 변이 · 광기의 길
     placeSafely(e);
     world.enemies.push(e);
   });
@@ -786,9 +789,12 @@ function heuksuHit(h, e, base, opt = {}) {
   hurtEnemy(e, dmg, Math.sign(cxOf(e) - cxOf(h)) || 1, weak, h, opt.knock || 1);
 }
 function hurtEnemy(e, dmg, dir, weak, by, knock = 1) {
+  if (e.hidden || e.dead) return;
   // 미니보스: 평소엔 단단하고(피해 40%), 기를 모으는 동안엔 거의 안 통하며(25%), 파훼당해 휘청이면 크게 들어감(200%)
+  dmg = boonDamage(e, dmg, by);                                // 축복: 탐욕 · 암습 · 독 공명
   if (e.mb) dmg = Math.max(1, Math.round(dmg * MB_TAKEN[e.mb.state]));
   e.hp -= dmg; e.hurtT = 8;
+  boonOnHit(e, dmg, by);                                       // 축복: 화상 · 독 · 번개, 정예: 가시
   const heavy = ['knight', 'boss', 'captain'].includes(e.type) || !!e.mb;
   e.vx = dir * (heavy ? 0.6 : 1.8) * knock;
   if (!ENEMY[e.type].fly && !heavy) e.vy = Math.min(e.vy, -1.2);
@@ -817,6 +823,7 @@ function killEnemy(e, by) {
   for (let i = 0; i < n; i++) world.pickups.push({ kind: 'hwan', x: cxOf(e) + rand(-6, 6), y: cyOf(e), vx: rand(-1, 1), vy: rand(-2.5, -1), w: 5, h: 5, onGround: false, life: 1200 });
   const gc = elite ? 6 : (Math.random() < 0.6 ? 1 + Math.floor(Math.random() * 2) : 0);
   for (let i = 0; i < gc; i++) world.pickups.push({ kind: 'gold', amount: elite ? 5 : 2 + Math.floor(Math.random() * 3), x: cxOf(e) + rand(-6, 6), y: cyOf(e), vx: rand(-1.2, 1.2), vy: rand(-2.8, -1), w: 5, h: 5, onGround: false, life: 1200 });
+  rogueOnKill(e, by);                                          // 축복 · 정예 변이 · 보물 도깨비
   if (e.type === 'boss') winStage();
   if (e.mb) {                                                  // 미니보스를 쓰러뜨리면 라운드 클리어
     world.mbDone = true;
@@ -846,7 +853,12 @@ function aggroGroup(e) {
 // 주인공이 피해를 받음
 function hurtKatsu(dmg, dir) {
   const K = katsu;
+  if (K.dodge > 0 && !world.dying && !world.won) {               // 회피 중: 피해 없음
+    if (!K.dodgeShown) { K.dodgeShown = 20; popText(cxOf(K), K.y - 6, '회피!', '#c8b8ff', 7); onHeroDodge(); }
+    return;
+  }
   if (K.inv > 0 || world.dying || world.won) return;
+  if (rogueBlockHit()) { K.inv = 30; popText(cxOf(K), K.y - 6, '막았다!', '#7ad86a'); return; }
   if (hasItem('charm') && Math.random() < 0.3) { popText(cxOf(K), K.y - 6, '막았다!', '#9ad8ff'); K.inv = 30; return; }
   if (K.shield) { K.shield = false; K.inv = 40; popText(cxOf(K), K.y - 6, '여의주가 막았다!', '#ffd84a'); burst(cxOf(K), cyOf(K), '#ffd84a', 10, 1.4); return; }
   const sul = world.heuksu.find(h => h.id === 'sul' && h.down <= 0 && Math.hypot(cxOf(h) - cxOf(K), cyOf(h) - cyOf(K)) < 30);
@@ -865,6 +877,7 @@ function hurtHeuksu(h, dmg, dir) {
   h.hp -= dmg; h.hurtT = 8;
   h.vx = dir * 1.6; h.vy = -1.5;
   popText(cxOf(h), h.y - 4, '-' + dmg, '#ff9a9a', 6);
+  if (h.hp <= 0 && rogueRevive(h)) return;                      // 불사조 깃털
   if (h.hp <= 0) {
     h.hp = 0; h.down = hasRelic('feather') ? 300 : 600;     // 10초(깃털이 있으면 5초) 동안 쓰러져 있다가 다시 일어남
     smoke(cxOf(h), cyOf(h));
@@ -943,7 +956,25 @@ function updateKatsu() {
   if (K.inv > 0) K.inv--;
   if (K.dropT > 0) K.dropT--;
   if (K.hideT > 0) K.hideT--;
-  const spd = 1.4 * (hasItem('sandal') ? 1.12 : 1) * (world.ride ? 2.3 : 1);   // 오를 타면 2.3배
+  // 회피(대시): Shift / C / L. 짧게 빠르게 미끄러지며 그동안 어떤 공격도 맞지 않음
+  if (K.dashCd > 0) K.dashCd--;
+  if (K.dodgeShown > 0) K.dodgeShown--;
+  if (K.dodge > 0) K.dodge--;
+  if (input.pressed('dash') && K.dashCd <= 0 && !world.ride && world.kind === 'stage') {
+    K.dashT = 10; K.dashDir = dir || K.face; K.face = K.dashDir;
+    K.dashCd = Math.round(42 * dashCdMul());
+    K.dodge = 10 + dodgeBonus();
+    sfx.jump(); dust(cxOf(K), K.y + K.h, 4);
+    onHeroDash();
+  }
+  if (K.dashT > 0) {
+    K.dashT--;
+    K.vx = K.dashDir * 4; K.vy = 0;
+    if (tick % 2 === 0) world.parts.push({ x: cxOf(K) + rand(-3, 3), y: cyOf(K) + rand(-3, 3), vx: -K.dashDir * 0.4, vy: 0, life: 12, max: 12, color: '#6a5a8a', size: 2, grav: 0 });
+    moveBody(K, false);
+    return;
+  }
+  const spd = 1.4 * (hasItem('sandal') ? 1.12 : 1) * (world.ride ? 2.3 : 1) * heroSpeedMul();   // 오를 타면 2.3배
   if (K.boostT > 0) K.boostT--;                                                  // 장대 뛰기: 날아가는 동안 속도 유지
   else K.vx += (dir * spd - K.vx) * (K.onGround ? 0.35 : 0.2);
   if (dir) K.face = dir;
@@ -1865,6 +1896,8 @@ function updateEnemy(e) {
     if (tick % 6 === 0) world.parts.push({ x: cxOf(e) + rand(-4, 4), y: e.y, vx: 0, vy: -0.4, life: 16, max: 16, color: '#7ad86a', size: 1, grav: 0 });
     if (e.dead) return;
   }
+  rogueEnemyTick(e);                                           // 화상 · 재생 (rogue.js)
+  if (e.dead) return;
   const K = katsu;
   // 아직 눈치채지 못한 적: 주인공이나 흑수가 가까이 오면 덤벼듦
   if (!e.aggro) {
@@ -2024,8 +2057,8 @@ const ENEMY_AI = {
         e.face = Math.sign(kdx) || 1;
         if (e.hurtT <= 0) e.vx += (e.face * 0.5 * (phase === 3 ? 1.6 : 1) - e.vx) * 0.1;
         if (e.t <= 0) {
-          const opts = ['leap', 'charge'];
-          if (phase >= 2) opts.push('summon');
+          const opts = ['leap', 'charge', 'rockfall'];
+          if (phase >= 2) opts.push('summon', 'barrage');
           if (phase === 3) opts.push('leap', 'charge');
           e.next = pick(opts); e.state = 'tell'; e.t = phase === 3 ? 22 : 36;
         }
@@ -2036,6 +2069,8 @@ const ENEMY_AI = {
           e.state = e.next;
           if (e.next === 'leap') { e.vy = -5.6; e.vx = clamp(kdx / 40, -3, 3); e.t = 999; }
           else if (e.next === 'charge') { e.face = Math.sign(kdx) || 1; e.t = 50; }
+          else if (e.next === 'barrage') { bossBarrage(e, phase); e.state = 'summon'; e.t = 50; }   // 원형 탄막
+          else if (e.next === 'rockfall') { bossRockfall(e); e.state = 'summon'; e.t = 50; }       // 낙석
           else {
             e.t = 40;
             const alive = world.enemies.filter(m => !m.dead).length;
@@ -2086,13 +2121,14 @@ function updateProjs() {
     p.life--;
     p.vy += p.grav || 0;
     p.x += p.vx; p.y += p.vy;
-    if (p.kind !== 'wave' && solidAt(Math.floor((p.x + p.w / 2) / T), Math.floor((p.y + p.h / 2) / T))) { p.life = 0; burst(p.x, p.y, '#d8d0c0', 3, 0.8); continue; }
+    if (p.kind !== 'wave' && solidAt(Math.floor((p.x + p.w / 2) / T), Math.floor((p.y + p.h / 2) / T))) { p.life = 0; burst(p.x, p.y, '#d8d0c0', 3, 0.8); if (p.team === 'enemy') projLand(p); continue; }
     if (p.kind === 'wave') {
       // 충격파는 땅을 따라 이동하다 벽에 막히면 사라짐
       if (solidAt(Math.floor((p.x + (p.vx > 0 ? p.w : 0)) / T), Math.floor((p.y + 2) / T)) || !tileAt(Math.floor((p.x + p.w / 2) / T), Math.floor((p.y + p.h + 1) / T))) p.life = 0;
     }
     if (p.team === 'enemy') {
-      if (overlap(p, katsu)) { hurtKatsu(p.dmg, Math.sign(p.vx) || 1); if (p.kind !== 'wave') p.life = 0; }
+      if (overlap(p, katsu)) { hurtKatsu(p.dmg, Math.sign(p.vx) || 1); if (p.kind !== 'wave' && katsu.dodge <= 0) p.life = 0; }
+      if (p.heroOnly) continue;                                   // 주인공을 노린 특수 공격은 흑수를 통과함
       for (const h of world.heuksu) {
         if (h.down > 0 || !overlap(p, h)) continue;
         if (p.kind === 'wave') { if (!p.hitSet.has(h)) { p.hitSet.add(h); hurtHeuksu(h, 2, Math.sign(p.vx) || 1); } }
@@ -2109,7 +2145,7 @@ function updateProjs() {
 }
 // 떨어진 것 줍기 (엽전은 골드, 보랏빛 구슬은 흑수환)
 function collectPickup(p, who) {
-  if (p.kind === 'gold') { save.gold = (save.gold || 0) + p.amount; popText(cxOf(who), who.y - 8, `골드 +${p.amount}`, '#ffd84a', 6); }
+  if (p.kind === 'gold') { p.amount = Math.round(p.amount * (world.goldMul || 1) * (resonance('gold') ? 1.5 : 1)); save.gold = (save.gold || 0) + p.amount; popText(cxOf(who), who.y - 8, `골드 +${p.amount}`, '#ffd84a', 6); }
   else { save.hwan++; popText(cxOf(who), who.y - 8, '흑수환 +1', '#c89aff', 6); }
   sfx.coin();
 }
@@ -2134,7 +2170,7 @@ function openChest(c, by) {
   if (hasRelic('mapfrag')) { save.hwan += 3; popText(cxOf(c), c.y - 18, '흑수환 +3', '#c89aff', 6); }
   // 유물: 아직 없는 것 중 하나 (탐험 구역 상자에서 더 잘 나옴)
   const left = RELICS.filter(r2 => !hasRelic(r2.id));
-  if (left.length && Math.random() < (world.final ? 0.15 : 0.3)) {
+  if (left.length && Math.random() < (world.final ? 0.15 : 0.3) * (hasBoon('lucky') ? 2 : 1)) {
     const R = pick(left);
     save.relics.push(R.id);
     if (R.id === 'jade') { katsu.maxHp = katsuMaxHp(); katsu.hp += 3; }
@@ -2200,11 +2236,11 @@ function updateStage() {
     if (world.survive >= S.surviveTime) { winStage(); return; }
   }
   // 출구에 닿으면 클리어 (조건을 채웠을 때만)
-  if (world.exit && exitOpen() && overlap(katsu, world.exit)) { if (world.final) winStage(); else advanceArea(); }
+  if (world.exit && exitOpen() && overlap(katsu, world.exit)) { if (world.final) winStage(); else rogueExit(); }   // 탐험 구역 출구: 갈림길 고르기 → 다음 구역
 }
 function exitOpen() {
   const S = world.stage;
-  const alive = world.enemies.filter(e => !e.dead);
+  const alive = world.enemies.filter(e => !e.dead && e.type !== 'goblin');
   switch (S.req) {
     case 'all': return alive.length === 0;
     case 'waves': return world.waveIdx >= world.waves.length && !alive.some(e => e.fromWave);
@@ -2215,7 +2251,7 @@ function exitOpen() {
 function goalText() {
   const S = world.stage;
   if (world.mb && !world.mb.dead) return `목표: 미니보스 「${world.mb.mb.def.name}」 쓰러뜨리기`;
-  const alive = world.enemies.filter(e => !e.dead);
+  const alive = world.enemies.filter(e => !e.dead && e.type !== 'goblin');
   switch (S.req) {
     case 'all': return alive.length ? `목표: 적 전멸 (${alive.length} 남음)` : '목표: 출구로 가세요 →';
     case 'waves': {
@@ -2358,6 +2394,9 @@ function winStage() {
 // 라운드를 깨고 결과 정리: 보상, 새 흑수, 칭호 상승
 function finishStage() {
   const idx = world.idx;
+  for (const p of world.pickups) collectPickup(p, katsu);         // 미처 못 주운 보상도 모두 챙김
+  world.pickups = [];
+  rogueFinish();                                                  // 축복 · 갈림길은 라운드가 끝나면 사라짐
   const reward = { hwan: 5 + idx, gold: 40 + idx * 10, cmds: save.roundCmd || 0, recruit: null, rankUp: false, mvp: null };
   save.hwan += reward.hwan;
   if (hasItem('pouch')) reward.gold += 20;                 // 돈주머니
@@ -2394,6 +2433,7 @@ function startStage(idx, area = 0) {
   buildStage(idx, area);
   state = 'play';
   screenT = 0;
+  rogueStageStart(idx, area);                                 // 라운드 시작 갈림길 (rogue.js)
   if (idx === 0 && area === 0) {
     chatLog('흑수 - 진', '...가자, {이름}.', HEUKSU.jin.accent);
     chatLog('안내', '엔터를 누르면 채팅창이 열려요. 흑수에게 말로 명령하세요. 명령 횟수에는 제한이 없어요.', '#9ad8ff');
@@ -3205,6 +3245,7 @@ function handleTap(lx, ly) {
   if (state === 'gameover' && screenT > 40) { if (ly < 125) retryStage(); else state = 'title'; return; }
   if (state === 'ending' && screenT > 120) { state = 'title'; return; }
   if ((state === 'hub' || state === 'play') && world && world.popup) { if (world.popup.t > 20) world.popup = null; return; }
+  if (state === 'play' && world && world.choice) { choiceTap(lx, ly); return; }
   if (state === 'hub' && menu) {
     const r = menuRows();
     const i = r.findIndex(row => ly >= row.y && ly < row.y + row.h && lx > row.x && lx < row.x + row.w);
@@ -3269,6 +3310,7 @@ function update() {
     if (world.popup.t > 20 && (input.pressed('ok') || input.pressed('interact') || input.pressed('back') || input.pressed('enter'))) world.popup = null;
     return;
   }
+  if (world.choice) { updateChoice(); return; }                  // 갈림길 · 축복 · 기연 고르기 (멈춤)
   if (input.pressed('enter') && !chatOpen) { openChat(); return; }
   if (input.pressed('back') && !chatOpen) { openGameMenu(); return; }   // Esc: 메뉴 창
   if (input.pressed('pause')) paused = !paused;
@@ -3279,6 +3321,11 @@ function update() {
   if (world.dying > 0) { updateParticles(); if (--world.dying === 0) gameOver(); return; }
   if (world.won > 0) {
     updateParticles();
+    for (const p of world.pickups) {                               // 바닥에 떨어진 보상이 주인공에게 날아옴
+      p.x += (cxOf(katsu) - p.x) * 0.12; p.y += (cyOf(katsu) - p.y) * 0.12;
+      if (Math.hypot(cxOf(katsu) - p.x, cyOf(katsu) - p.y) < 8) { p.life = 0; collectPickup(p, katsu); }
+    }
+    world.pickups = world.pickups.filter(p => p.life > 0);
     if (tick % 4 === 0) burst(world.cam.x + rand(0, W), world.cam.y + rand(10, 100), pick(['#ffe066', '#ff8aa8', '#8ad8ff', '#ffffff']), 3, 1);
     if (--world.won === 0) finishStage();
     return;
@@ -3295,6 +3342,8 @@ function update() {
   world.enemies.forEach(updateEnemy);
   world.enemies = world.enemies.filter(e => !e.dead);
   updateProjs();
+  updatePatternFx();                                               // 위험 표시 · 바닥 함정
+  updateRogue();                                                   // 기연 · 저주받은 상자 · 생명의 이슬
   updatePickups();
   updateParticles();
   updateStage();
@@ -3703,7 +3752,17 @@ function drawMiniboss(e) {
   vPath('#ffd84a', () => { ctx.moveTo(fx - 5, cy + 3); ctx.lineTo(fx - 5, cy - 1); ctx.lineTo(fx - 2.5, cy + 1); ctx.lineTo(fx, cy - 2.5); ctx.lineTo(fx + 2.5, cy + 1); ctx.lineTo(fx + 5, cy - 1); ctx.lineTo(fx + 5, cy + 3); ctx.closePath(); });
 }
 function drawEnemy(e) {
+  if (e.hidden) return;                                            // 암살자가 연기 속에 숨은 동안
   if (e.mb) return drawMiniboss(e);
+  if (e.type === 'goblin') return drawGoblin(e);
+  if (e.giantK && !e.proxy) {                                      // 거대 정예: 원래 모양을 발밑 기준으로 키워서 그림
+    const d = ENEMY[e.type], fx = cxOf(e), fy = e.y + e.h;
+    const p = Object.assign({}, e, { proxy: true, w: d.w, h: d.h, x: fx - d.w / 2, y: fy - d.h });
+    ctx.save(); ctx.translate(fx, fy); ctx.scale(e.giantK, e.giantK); ctx.translate(-fx, -fy);
+    drawEnemy(p);
+    ctx.restore();
+    return;
+  }
   const d = ENEMY[e.type];
   if (e.stunT > 0) for (let k = 0; k < 3; k++) { const a = tick * 0.15 + k * 2.1; text('✦', cxOf(e) + Math.cos(a) * 6, e.y - 9 + Math.sin(a) * 2, 5, '#ffe066', 'center', false); }
   const x = Math.round(e.x), y = Math.round(e.y), w = e.w, h = e.h;
@@ -3713,7 +3772,7 @@ function drawEnemy(e) {
     ctx.globalAlpha = 0.6;
   }
   const flash = e.hurtT > 0;
-  const warn = (e.wind > 0 || e.state === 'tell' || e.state === 'aim') && tick % 6 < 3;
+  const warn = (e.wind > 0 || e.state === 'tell' || e.state === 'aim' || (e.pat && e.pat.tell > 0)) && tick % 6 < 3;
   const col = flash ? '#fff' : warn ? '#ff9a8a' : d.color;
   const dark = flash ? '#fff' : d.dark;
   const look = clamp(Math.sign(cxOf(katsu) - cxOf(e)), -1, 1);
@@ -3956,6 +4015,7 @@ function render() {
   }
   drawWorldScene();
   drawHUD();
+  if (world.choice) drawChoice();
   if (world.popup) drawPopup();
   if (state === 'gameover') drawGameOver();
   else if (paused) { px(0, 0, W, H, 'rgba(10,6,16,0.6)'); text('일시정지', W / 2, 70, 16, '#fff', 'center'); text('P 키로 계속하기', W / 2, 92, 8, '#c8bcd8', 'center'); }
@@ -4008,8 +4068,10 @@ function drawWorldScene() {
     drawHubProps();
   }
   world.enemies.forEach(drawEnemy);
+  if (world.kind === 'stage') { drawPatternFx(); drawRogueWorld(); }   // 위험 표시 · 준비 동작 · 기연 · 정예 표시
   // 투사체
   for (const p of world.projs) {
+    if (drawPatternProj(p)) continue;                               // 특수 공격 투사체 (patterns.js)
     switch (p.kind) {
       case 'arrow': px(p.x, p.y, 6, 2, '#e0d2a8'); px(p.vx > 0 ? p.x + 5 : p.x, p.y - 1, 1, 4, '#fff'); break;
       case 'dagger': px(p.x, p.y, 5, 2, '#d0d8e8'); break;
@@ -4114,8 +4176,9 @@ function drawHUD() {
       px(fx + 2, 49, Math.max(1, (tw - 4) * M.t / M.tellMax), 1, M.t / M.tellMax < 0.35 ? '#ff5a5a' : A);
     }
   }
-  if (world.banner) { ctx.globalAlpha = clamp(world.banner.t / 30, 0, 1); text(world.banner.text, W / 2, world.mb && !world.mb.dead ? 58 : 52, 10, '#fff', 'center'); ctx.globalAlpha = 1; }
+  if (world.banner) { ctx.globalAlpha = clamp(world.banner.t / 30, 0, 1); text(world.banner.text, W / 2, world.mb && !world.mb.dead ? (chatOpen ? 68 : 58) : 52, 10, '#fff', 'center'); ctx.globalAlpha = 1; }
   drawObstacleHelp();
+  drawRogueHud();                                                   // 고른 길 · 축복
   // 지금 켜져 있는 능력 효과
   const fx = [];
   if (world.scoutT > 0) fx.push(`정찰 ${Math.ceil(world.scoutT / 60)}초`);
@@ -4123,7 +4186,8 @@ function drawHUD() {
   if (katsu.hideT > 0) fx.push(`숨기 ${Math.ceil(katsu.hideT / 60)}초`);
   if (world.ride) fx.push('오를 타는 중');
   if (fx.length) text(fx.join(' · '), W - 5, 74, 6.5, '#9ad8ff', 'right');
-  if (chatOpen) text('명령 중 · 시간이 느려져요', W / 2, 40, 7, '#9ad8ff', 'center');
+  const mbTell = world.mb && !world.mb.dead && world.mb.mb.state === 'tell';      // 미니보스 명령 안내(38~52)가 떠 있으면 그 아래로
+  if (chatOpen) text('명령 중 · 시간이 느려져요', W / 2, mbTell ? 56 : 40, 7, '#9ad8ff', 'center');
   else if (world.time < 600 && world.idx === 0 && !world.mb && !(world.ob && world.ob.tipped && !world.ob.solved)) text('엔터: 명령하기', W / 2, 30, 7, '#9ad8ff', 'center');
 }
 function drawMinimap() {
@@ -4314,5 +4378,7 @@ function boot(data) {
 }
 const hot = window.claude && window.claude.hot;
 if (hot && typeof hot.snapshot === 'function') hot.snapshot(() => ({ save: state === 'title' ? null : save }));
-if (hot && typeof hot.ready === 'function') hot.ready(boot);
-else boot((hot && hot.data) || {});
+// patterns.js · rogue.js가 모두 읽힌 뒤에 시작
+function whenLoaded(fn) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn); else fn(); }
+if (hot && typeof hot.ready === 'function') whenLoaded(() => hot.ready(boot));
+else whenLoaded(() => boot((hot && hot.data) || {}));

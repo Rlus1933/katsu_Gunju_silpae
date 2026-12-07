@@ -45,7 +45,7 @@ const TAG_WORDS = [
   ['swarm', /(슬라임|잔챙이|떼|무리)/, '무리'],
 ];
 const TYPE_WORDS = [
-  ['assassin', /(암살자|도망)/], ['captain', /(대장)/], ['boss', /(보스|군주|가짜|왕\s|왕을|왕$)/], ['spear', /(창병)/],
+  ['goblin', /(보물\s?도깨비|황금\s?도깨비|도깨비를|도깨비\s?잡)/], ['assassin', /(암살자|도망)/], ['captain', /(대장)/], ['boss', /(보스|군주|가짜|왕\s|왕을|왕$)/], ['spear', /(창병)/],
 ];
 const PICK_WORDS = [
   ['weakest', /(약한|체력이\s?적|다\s?죽어)/], ['strongest', /(강한|센\s?놈|제일\s?센|큰\s?놈|덩치)/], ['nearest', /(가까운|가장\s?가까|코앞|근처)/],
