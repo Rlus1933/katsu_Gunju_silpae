@@ -994,7 +994,10 @@ function updateKatsu() {
   if (K.boostT > 0) K.boostT--;                                                  // 장대 뛰기: 날아가는 동안 속도 유지
   else K.vx += (dir * spd - K.vx) * (K.onGround ? 0.35 : 0.2);
   if (dir) K.face = dir;
-  const g = (!input.held('jump') && K.vy < -1) ? GRAVITY * 2.2 : GRAVITY;   // 점프 키를 빨리 떼면 낮게 뜀
+  if (K.flyT > 0 && K.vy >= 0) K.flyT = 0;                                     // 천장에 막히거나 다 오르면 던져진 상태 끝
+  if (K.flyT > 0) { K.flyT--; if (tick % 2 === 0) world.parts.push({ x: cxOf(K) + rand(-3, 3), y: K.y + K.h, vx: 0, vy: 0.4, life: 14, max: 14, color: '#e8d8b0', size: 1, grav: 0 }); }
+  const g = K.flyT > 0 ? GRAVITY * 0.2                                            // 축이 던져 올린 동안: 중력이 약해 높이 솟음
+    : (!input.held('jump') && K.vy < -1) ? GRAVITY * 2.2 : GRAVITY;               // 점프 키를 빨리 떼면 낮게 뜀
   K.vy = Math.min(K.vy + g, 6);
   if (K.onGround) K.coyote = 6; else if (K.coyote > 0) K.coyote--;
   if (input.pressed('jump')) K.jumpBuf = 7; else if (K.jumpBuf > 0) K.jumpBuf--;
@@ -1020,7 +1023,8 @@ function useUtil(h) {
     case 'jin': K.shield = true; burst(cxOf(K), cyOf(K), '#bfe2f2', 14, 1.4); sayLog(h, '...지켜 주마.'); break;
     case 'chuk':
       if (!K.onGround) return '땅에 서 있을 때만 던져 올릴 수 있어요.';
-      summonBeside(h); K.vy = -7.2; K.coyote = 0; K.jumpBuf = 0; world.shake = 3; sfx.boom(); sayLog(h, '...날아라.'); break;
+      // 던져 올리기: 0.57초(34프레임) 동안 중력이 1/5로 줄어 약 29칸 높이까지 솟구침 (위로 긴 통로를 빠르게 오름)
+      summonBeside(h); K.vy = -7.2; K.flyT = 34; K.coyote = 0; K.jumpBuf = 0; world.shake = 3; sfx.boom(); sayLog(h, '...날아라.'); break;
     case 'ja': {   // 정찰: 20초 동안 미니맵에 모든 적 표시 + 자가 남은 적을 찾아다니며 처치
       world.scoutT = 1200;
       const left = world.enemies.filter(e => !e.dead).length;

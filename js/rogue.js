@@ -681,25 +681,37 @@ function breakCombo() {
   if (c.n >= 3) popText(cxOf(katsu), katsu.y - 18, `${c.n}연속 끊김`, '#9a8cb0', 6);
   c.t = 0; c.n = 0;
 }
-// 합에 나설 흑수: 주인공 곁(44픽셀 안)에서 대기시간이 끝난 가장 가까운 흑수
+// 합 확률: 적이 주인공을 노린 공격(돌진 · 투사체) 하나마다 20%
+const CLASH_CHANCE = 0.2;
+const CLASH_RANGE = 220;                               // 이 거리(약 27칸, 거의 한 화면) 안의 흑수가 뛰어들 수 있음
+// 합에 나설 흑수: 주인공에게서 가장 가까운, 쓰러지지 않은 흑수 (타고 있는 오는 제외)
 function clashGuard() {
   const K = katsu;
-  let h = null, bd = 44;
+  let h = null, bd = CLASH_RANGE;
   for (const o of world.heuksu) {
-    if (o.down > 0 || (o.clashCd || 0) > 0 || (world.ride && world.ride.h === o)) continue;
+    if (o.down > 0 || (world.carry && world.carry.h === o) || (world.ride && world.ride.h === o)) continue;
     const d = Math.hypot(cxOf(o) - cxOf(K), cyOf(o) - cyOf(K));
     if (d < bd) { bd = d; h = o; }
   }
   return h;
 }
 // 흑수가 주인공 앞(side 쪽)으로 뛰어듦 (그 자리가 막혀 있으면 제자리에서 받아침)
+//  멀리 있던 흑수는 순식간에 달려든 것처럼 지나온 길에 잔상과 먼지를 남김
 function clashStep(h, side) {
   const K = katsu;
   const nx = cxOf(K) + side * (K.w / 2 + h.w / 2 + 1) - h.w / 2, ny = K.y + K.h - h.h;
+  const ox = cxOf(h), oy = cyOf(h);
   if (bodyFree(nx, ny, h.w, h.h)) { h.x = nx; h.y = ny; }
+  else if (Math.hypot(ox - cxOf(K), oy - cyOf(K)) > 30) { h.x = cxOf(K) - h.w / 2; h.y = K.y + K.h - h.h; }   // 앞자리가 막혀 있으면 주인공 자리에서 받아침
+  const dist = Math.hypot(cxOf(h) - ox, cyOf(h) - oy);
+  if (dist > 20) {
+    smoke(ox, oy);
+    const A = HEUKSU[h.id].accent, n = Math.min(14, Math.round(dist / 10));
+    for (let i = 0; i <= n; i++) { const t = i / n; world.parts.push({ x: ox + (cxOf(h) - ox) * t, y: oy + (cyOf(h) - oy) * t + rand(-2, 2), vx: 0, vy: 0, life: 10 + i, max: 24, color: A, size: 2, grav: 0 }); }
+  }
   h.face = side; h.vx = -side * 1.2; h.vy = Math.min(h.vy, -0.8);
-  h.clashCd = 300; h.clashT = 18;
-  world.clashCd = 40;
+  h.clashT = 18;
+  world.clashCd = 12;                                   // 한 공격에 여러 흑수가 겹쳐 뛰어들지 않게 아주 짧게만 쉼
 }
 // 불꽃 · 소리 · 글자 · 멈칫 (근접 합과 투사체 쳐내기가 같이 씀)
 function clashSparks(h, fx, fy, side, big = true) {
@@ -710,10 +722,11 @@ function clashSparks(h, fx, fy, side, big = true) {
   world.hitStop = Math.max(world.hitStop || 0, big ? 4 : 2); world.shake = Math.max(world.shake, big ? 2 : 1);
   clashSound();
 }
-// 합: 주인공 곁의 흑수가 주인공을 노린 적의 근접 공격을 도중에 받아침
-//  흑수마다 5초에 한 번. 막은 적은 튕겨 나가 잠깐 휘청이고, 칼끝이 부딪힌 곳에 불꽃이 튐
+// 합: 적이 주인공을 노린 돌진 · 근접 공격을 20% 확률로 흑수가 뛰어들어 도중에 받아침
+//  막은 적은 튕겨 나가 잠깐 휘청이고, 칼끝이 부딪힌 곳에 불꽃이 튐
 function tryClash(e, dir) {
   if (!e || e.dead || world.kind !== 'stage' || (world.clashCd || 0) > 0) return false;
+  if (Math.random() >= CLASH_CHANCE) return false;
   const h = clashGuard();
   if (!h) return false;
   const K = katsu, side = Math.sign(cxOf(e) - cxOf(K)) || -dir || 1;   // 적이 있는 쪽
@@ -732,8 +745,8 @@ function tryClash(e, dir) {
   if (Math.random() < 0.4) say(h, pick(['어딜!', '제가 막겠습니다!', '물러서라!', `${HERO}에게 손대지 마!`]));
   return true;
 }
-// 투사체 쳐내기: 주인공에게 날아오는 적의 투사체를 곁의 흑수가 베어 되받아침
-//  방금 합을 한 흑수(0.3초 안)는 이어서 날아오는 투사체도 대기시간 없이 연달아 쳐냄 (3연발 · 탄막 대비)
+// 투사체 쳐내기: 주인공에게 날아오는 적의 투사체 하나마다 20% 확률로 흑수가 뛰어들어 베어 되받아침
+//  방금 합을 한 흑수(0.3초 안)는 이어서 날아오는 투사체도 확률 없이 연달아 쳐냄 (3연발 · 탄막 대비)
 //  되받아친 투사체는 가까운 적에게 날아가 그 흑수의 공격으로 피해를 줌. 충격파는 그 자리에서 끊음
 function tryDeflect(p) {
   if (world.kind !== 'stage') return false;
@@ -741,7 +754,9 @@ function tryDeflect(p) {
   let h = world.heuksu.find(o => o.clashT > 0 && o.down <= 0 && Math.hypot(cxOf(o) - cxOf(K), cyOf(o) - cyOf(K)) < 34);
   const side = Math.abs(p.vx) > 0.3 ? -Math.sign(p.vx) : (Math.sign(p.x + p.w / 2 - cxOf(K)) || K.face);   // 투사체가 오는 쪽
   if (!h) {
-    if ((world.clashCd || 0) > 0) return false;
+    if (p.clashRolled) return false;                       // 이 투사체는 이미 확률을 굴렸음 (한 발에 한 번만)
+    p.clashRolled = true;
+    if ((world.clashCd || 0) > 0 || Math.random() >= CLASH_CHANCE) return false;
     h = clashGuard();
     if (!h) return false;
     clashStep(h, side);
@@ -771,7 +786,7 @@ function updateFun() {
   const c = world.combo;
   if (c && c.t > 0) { c.t--; if (c.pop > 0) c.pop--; if (c.t === 0) c.n = 0; }
   if (world.clashCd > 0) world.clashCd--;
-  for (const h of world.heuksu) { if (h.clashCd > 0) h.clashCd--; if (h.clashT > 0) h.clashT--; }
+  for (const h of world.heuksu) if (h.clashT > 0) h.clashT--;
   if (world.clashFx) { for (const f of world.clashFx) f.t--; world.clashFx = world.clashFx.filter(f => f.t > 0); }
 }
 // 합 불꽃 그리기 (게임 세상 좌표): 반짝이는 십자 + 흑수가 휘두른 반달 궤적
