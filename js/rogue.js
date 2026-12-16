@@ -629,6 +629,7 @@ function drawRogueWorld() {
   for (const v of world.events || []) drawEvent(v);
   for (const e of world.enemies) if (e.elite) drawEliteMark(e);
   drawClashFx();                                                    // 합 불꽃
+  drawEnemySlashes();                                               // 적의 근접 베기 궤적
   for (const b of world.bolts || []) {
     ctx.globalAlpha = b.life / 10;
     const mx = (b.x1 + b.x2) / 2 + rand(-4, 4), my = (b.y1 + b.y2) / 2 + rand(-4, 4);
@@ -640,6 +641,13 @@ function drawRogueWorld() {
 function drawRogueHud() {
   if (world.kind !== 'stage') return;
   if (world.slowmo > 0) px(0, 0, W, H, `rgba(150,120,230,${Math.min(0.12, world.slowmo / 250)})`);   // 느린 화면: 보랏빛
+  if (world.clashFlash > 0) px(0, 0, W, H, `rgba(255,250,230,${world.clashFlash / 7 * 0.35})`);      // 합: 화면 번쩍
+  if (world.clashNote) {                                                                             // 합: 화면 가운데 위 알림
+    const N = world.clashNote;
+    ctx.globalAlpha = Math.min(1, N.t / 15);
+    text(N.text, W / 2, 64, 8, N.color, 'center');
+    ctx.globalAlpha = 1;
+  }
   drawCombo();
   let y = 84;
   if (world.mod) { text(PATHS[world.mod].name, W - 5, y, 6.5, PATHS[world.mod].color, 'right'); y += 9; }
@@ -714,19 +722,27 @@ function clashStep(h, side) {
   world.clashCd = 12;                                   // 한 공격에 여러 흑수가 겹쳐 뛰어들지 않게 아주 짧게만 쉼
 }
 // 불꽃 · 소리 · 글자 · 멈칫 (근접 합과 투사체 쳐내기가 같이 씀)
+//  눈에 띄게: 화면이 하얗게 번쩍 + 잠깐 느려짐 + 퍼지는 고리 + 큰 글자 「○의 합!」 + 화면 위 알림
 function clashSparks(h, fx, fy, side, big = true) {
-  for (let i = 0; i < (big ? 16 : 9); i++) world.parts.push({ x: fx, y: fy, vx: rand(-2.6, 2.6) + side * 0.6, vy: rand(-3, -0.3), life: 12 + Math.floor(rand(0, 10)), max: 22, color: pick(['#fff6c8', '#ffd84a', '#ffb04a', '#ffffff']), size: 1, grav: 0.18 });
+  for (let i = 0; i < (big ? 26 : 16); i++) world.parts.push({ x: fx, y: fy, vx: rand(-3.2, 3.2) + side * 0.8, vy: rand(-3.4, -0.3), life: 14 + Math.floor(rand(0, 12)), max: 26, color: pick(['#fff6c8', '#ffd84a', '#ffb04a', '#ffffff']), size: pick([1, 1, 2]), grav: 0.16 });
   if (!world.clashFx) world.clashFx = [];
-  world.clashFx.push({ x: fx, y: fy, hx: cxOf(h), hy: cyOf(h), side, t: 12 });
-  popText(fx, fy - 10, pick(['챙!', '캉!', '합!']), '#fff6c8', big ? 8 : 7);
-  world.hitStop = Math.max(world.hitStop || 0, big ? 4 : 2); world.shake = Math.max(world.shake, big ? 2 : 1);
+  world.clashFx.push({ x: fx, y: fy, hx: cxOf(h), hy: cyOf(h), side, t: 12, ring: 0 });
+  const A = HEUKSU[h.id].accent;
+  popText(fx, fy - 14, `${HEUKSU[h.id].sign}의 합!`, A, big ? 10 : 9);
+  popText(fx, fy - 4, pick(['챙!', '캉!']), '#fff6c8', 8);
+  world.clashFlash = 7;                                                 // 화면 번쩍
+  world.hitStop = Math.max(world.hitStop || 0, big ? 6 : 4);
+  world.slowmo = Math.max(world.slowmo || 0, big ? 30 : 20);            // 잠깐 느려져서 막는 장면이 보이게
+  world.shake = Math.max(world.shake, big ? 4 : 2.5);
+  world.clashNote = { text: `${heuksuName(h.id)}이(가) ${big ? '공격을' : '투사체를'} 막았다!`, color: A, t: 70 };
+  world.clashCount = (world.clashCount || 0) + 1;
   clashSound();
 }
 // 합: 적이 주인공을 노린 돌진 · 근접 공격을 20% 확률로 흑수가 뛰어들어 도중에 받아침
 //  막은 적은 튕겨 나가 잠깐 휘청이고, 칼끝이 부딪힌 곳에 불꽃이 튐
 function tryClash(e, dir) {
   if (!e || e.dead || world.kind !== 'stage' || (world.clashCd || 0) > 0) return false;
-  if (Math.random() >= CLASH_CHANCE) return false;
+  if (Math.random() >= (DEV.clash ? 1 : CLASH_CHANCE)) return false;
   const h = clashGuard();
   if (!h) return false;
   const K = katsu, side = Math.sign(cxOf(e) - cxOf(K)) || -dir || 1;   // 적이 있는 쪽
@@ -756,7 +772,7 @@ function tryDeflect(p) {
   if (!h) {
     if (p.clashRolled) return false;                       // 이 투사체는 이미 확률을 굴렸음 (한 발에 한 번만)
     p.clashRolled = true;
-    if ((world.clashCd || 0) > 0 || Math.random() >= CLASH_CHANCE) return false;
+    if ((world.clashCd || 0) > 0 || Math.random() >= (DEV.clash ? 1 : CLASH_CHANCE)) return false;
     h = clashGuard();
     if (!h) return false;
     clashStep(h, side);
@@ -777,9 +793,10 @@ function tryDeflect(p) {
 // 쇠끼리 부딪히는 소리 (챙!)
 function clashSound() {
   if (!audio.sfxOn) return;
-  audio.tone(2200, 0.09, { type: 'square', vol: 0.025, slide: -700 });
-  audio.tone(3100, 0.14, { type: 'triangle', vol: 0.03, slide: -400 });
-  audio.noise(0.06, { vol: 0.06, freq: 4000, filter: 'highpass' });
+  audio.tone(2200, 0.09, { type: 'square', vol: 0.04, slide: -700 });
+  audio.tone(3100, 0.22, { type: 'triangle', vol: 0.05, slide: -400 });
+  audio.tone(1500, 0.3, { type: 'sine', vol: 0.04, slide: -200 });      // 울림
+  audio.noise(0.08, { vol: 0.09, freq: 4000, filter: 'highpass' });
 }
 // 매 프레임: 연속 처치 시간, 합 대기시간과 불꽃 효과 (clashT: 합 직후 0.3초는 투사체를 연달아 쳐낼 수 있음)
 function updateFun() {
@@ -787,12 +804,18 @@ function updateFun() {
   if (c && c.t > 0) { c.t--; if (c.pop > 0) c.pop--; if (c.t === 0) c.n = 0; }
   if (world.clashCd > 0) world.clashCd--;
   for (const h of world.heuksu) if (h.clashT > 0) h.clashT--;
+  // 적의 베기 궤적은 9프레임 뒤 사라짐
+  if (world.slashes) { for (const sl of world.slashes) sl.t--; world.slashes = world.slashes.filter(sl => sl.t > 0); }
   if (world.clashFx) { for (const f of world.clashFx) f.t--; world.clashFx = world.clashFx.filter(f => f.t > 0); }
+  if (world.clashFlash > 0) world.clashFlash--;
+  if (world.clashNote && --world.clashNote.t <= 0) world.clashNote = null;
 }
 // 합 불꽃 그리기 (게임 세상 좌표): 반짝이는 십자 + 흑수가 휘두른 반달 궤적
 function drawClashFx() {
   for (const f of world.clashFx || []) {
     const age = 12 - f.t, a = f.t / 12;
+    ctx.globalAlpha = a * 0.8; ctx.strokeStyle = '#fff6c8'; ctx.lineWidth = 1.2;          // 퍼지는 고리
+    ctx.beginPath(); ctx.arc(f.x, f.y, 4 + age * 2.2, 0, Math.PI * 2); ctx.stroke();
     // 1) 부딪힌 순간의 하얀 번쩍임 (처음 4프레임)
     if (age < 4) { ctx.globalAlpha = 0.85 - age * 0.2; vCircle('#ffffff', f.x, f.y, 3 + age * 1.6); }
     // 2) 반짝이는 십자 별 (점점 커지며 사라짐)
@@ -824,4 +847,18 @@ function drawCombo() {
   text(`흑수 피해 +${Math.round(comboBonus() * 100)}%`, 5, y + 12, 6, '#e8d8b0', 'left');
   px(5, y + 20, 40, 2, '#120c18'); px(5, y + 20, Math.round(40 * c.t / COMBO_TIME), 2, '#ffd84a');
   ctx.globalAlpha = 1;
+}
+
+// 적의 근접 베기 궤적: 붉은 반달이 휙 그어지고 사라짐
+function drawEnemySlashes() {
+  if (!world.slashes) return;
+  for (const sl of world.slashes) {
+    const a = sl.t / 9, mid = sl.face > 0 ? 0 : Math.PI, open = 1.3 * (1 - sl.t / 12);
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = a * 0.55; ctx.strokeStyle = '#ff4a4a'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(sl.x - sl.face * 4, sl.y, 9, mid - open, mid + open); ctx.stroke();
+    ctx.globalAlpha = a; ctx.strokeStyle = '#ffe0d0'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(sl.x - sl.face * 4, sl.y, 9, mid - open, mid + open); ctx.stroke();
+    ctx.lineCap = 'butt'; ctx.globalAlpha = 1;
+  }
 }

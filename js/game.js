@@ -113,8 +113,34 @@ const audio = {
   setMusic(on) { this.musicOn = on; if (this.musicBus) this.musicBus.gain.setTargetAtTime(on ? 0.55 : 0, this.ctx.currentTime, 0.1); this.saveCfg(); },
   setSfx(on) { this.sfxOn = on; if (this.sfxBus) this.sfxBus.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.05); this.saveCfg(); },
   // 음 하나 (when: 시작 시각, bus: 음악/효과음)
+  // 소리가 사라지지 않게 지키는 장치
+  //  1) 효과음이 한꺼번에 너무 많이 겹치면(후반에 적 · 흑수 · 번개가 많을 때) 브라우저 소리 처리가 밀려 끊길 수 있어서
+  //     동시에 울리는 효과음 수를 MAX_SFX개로 제한 (넘치면 새 효과음은 건너뜀). 음악은 제한하지 않음
+  //  2) 숫자가 잘못된 소리(NaN 등)는 오류를 내지 않고 건너뜀
+  //  3) 오류가 나도 게임은 멈추지 않고, 마지막 오류만 audio.lastError에 남김
+  //  4) '지금 울리는 효과음 수'는 끝나는 시각 목록으로 셈 (끝났다는 신호가 안 와도 숫자가 꽉 찬 채 굳지 않게)
+  ends: [], live: 0, MAX_SFX: 28, lastError: null,
+  ok(bus, ...nums) {
+    if (!this.ctx || this.ctx.state === 'closed') return false;
+    if (!nums.every(Number.isFinite)) return false;
+    if (bus !== 'music') {
+      // 이미 끝난 소리는 목록에서 지움
+      const now = this.ctx.currentTime;
+      this.ends = this.ends.filter(t => t > now);
+      this.live = this.ends.length;
+      if (this.live >= this.MAX_SFX) return false;
+    }
+    return true;
+  },
+  track(endAt, bus) {
+    if (bus === 'music') return;
+    this.ends.push(endAt);
+    this.live = this.ends.length;
+  },
   tone(freq, dur, { type = 'triangle', vol = 0.05, slide = 0, when = 0, bus = 'sfx', attack = 0.005 } = {}) {
-    if (!this.ctx) return;
+    if (!this.ok(bus, freq, dur, vol, slide)) return;
+    vol = Math.max(0.0002, vol);
+    try {
     const c = this.ctx, t = when || c.currentTime;
     const o = c.createOscillator(), g = c.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, t);
@@ -122,10 +148,14 @@ const audio = {
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g).connect(bus === 'music' ? this.musicBus : this.sfxBus);
     o.start(t); o.stop(t + dur + 0.03);
+    this.track(t + dur + 0.03, bus);
+    } catch (err) { this.lastError = String(err); }
   },
   // 잡음 (북, 바람, 부서지는 소리)
   noise(dur, { vol = 0.06, freq = 1200, q = 0.8, filter = 'bandpass', when = 0, bus = 'sfx', sweep = 0 } = {}) {
-    if (!this.ctx) return;
+    if (!this.ok(bus, dur, vol, freq, sweep)) return;
+    vol = Math.max(0.0002, vol);
+    try {
     const c = this.ctx, t = when || c.currentTime;
     const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     s.buffer = this.noiseBuf; f.type = filter; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
@@ -133,7 +163,11 @@ const audio = {
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f).connect(g).connect(bus === 'music' ? this.musicBus : this.sfxBus);
     s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.03);
+    this.track(t + dur + 0.03, bus);
+    } catch (err) { this.lastError = String(err); }
   },
+  // 멈춘 소리 장치를 다시 깨움 (탭을 바꿨다 오거나, 휴대폰에서 다른 앱이 소리를 가져갔을 때)
+  wake() { if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => {}); },
   beep(freq, dur = 0.08, type = 'square', vol = 0.05, slide = 0) { this.tone(freq, dur, { type, vol, slide }); },
 };
 audio.load();
@@ -175,6 +209,13 @@ const sfx = {
   hoof:   () => audio.noise(0.04, { vol: 0.03, freq: 500, filter: 'lowpass' }),   // 따각 (말발굽)
 };
 
+// 같은 효과음이 한 프레임(1/60초)에 여러 번 불리면 한 번만 울림 (적 10명을 한꺼번에 때려도 소리는 하나)
+for (const name of Object.keys(sfx)) {
+  const fn = sfx[name];
+  let lastTick = -1;
+  sfx[name] = (...args) => { if (lastTick === tick) return; lastTick = tick; fn(...args); };
+}
+
 /* ----- 배경 음악: 장면마다 다른 동양풍 5음계 곡을 반복 연주 -----
    한 칸 = 8분음표. '.'은 쉼, lead(가락)·bass(낮은 음)·drum(k 큰북, s 작은북, h 방울) */
 const TRACKS = {
@@ -195,6 +236,7 @@ const music = {
   // 매 프레임 호출: 앞으로 0.3초 동안 연주할 음을 미리 예약
   tick() {
     const c = audio.ctx;
+    if (c && c.state !== 'running' && tick % 60 === 0) audio.wake();      // 멈춰 있으면 1초마다 다시 깨워 봄
     if (!c || c.state !== 'running' || !this.track) return;
     const T = TRACKS[this.track], spb = 60 / T.bpm / 2;
     if (this.nextTime < c.currentTime) this.nextTime = c.currentTime + 0.05;
@@ -271,6 +313,7 @@ function openGameMenu() {
 function closeGameMenu() {
   gameMenuOpen = false;
   gameMenuEl.hidden = true; helpEl.hidden = true;
+  const dv = document.getElementById('menuDev'); if (dv) dv.hidden = true;
   if (document.activeElement) document.activeElement.blur();
 }
 document.getElementById('menuBtn').addEventListener('click', () => { audio.unlock(); gameMenuOpen ? closeGameMenu() : openGameMenu(); });
@@ -345,6 +388,9 @@ document.getElementById('mResetYes').addEventListener('click', () => {
   setTimeout(() => document.getElementById('mResume').focus(), 0);
 });
 
+// 어떤 키를 누르거나 화면을 눌러도, 탭으로 돌아와도: 멈춘 소리 장치를 다시 깨움 (채팅 입력 중 포함)
+['pointerdown', 'keydown', 'focus'].forEach(ev => window.addEventListener(ev, () => audio.wake(), true));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) audio.wake(); });
 window.addEventListener('keydown', e => {
   // 메뉴 창이 열려 있으면: Esc로 닫기, 그 밖의 키는 게임에 전달하지 않음 (Tab·엔터는 버튼 조작용)
   if (gameMenuOpen) {
@@ -867,6 +913,7 @@ function aggroGroup(e) {
 // src: 근접 공격을 한 적 (있으면 곁의 흑수가 「합」으로 막을 수 있음)
 function hurtKatsu(dmg, dir, src) {
   const K = katsu;
+  if (DEV.god && !(K.dodge > 0)) { if (src && DEV.clash) tryClash(src, dir); return; }   // 개발자 모드: 무적
   if (K.dodge > 0 && !world.dying && !world.won) {               // 회피 중: 피해 없음
     if (!K.dodgeShown) { K.dodgeShown = 20; popText(cxOf(K), K.y - 6, '회피!', '#c8b8ff', 7); onHeroDodge(); }
     return;
@@ -888,7 +935,7 @@ function hurtKatsu(dmg, dir, src) {
   if (K.hp <= 0) { K.hp = 0; world.dying = 90; chatLog('안내', '{이름가} 쓰러졌습니다...', '#ff9a9a'); }
 }
 function hurtHeuksu(h, dmg, dir) {
-  if (h.down > 0 || h.clashT > 0) return;                        // 합을 겨루는 순간에는 안 맞음
+  if (h.down > 0 || h.clashT > 0 || DEV.god) return;                // 개발자 모드 무적이면 흑수도 안 다침                        // 합을 겨루는 순간에는 안 맞음
   dmg = Math.max(1, Math.round(dmg * h.st.armor));
   h.hp -= dmg; h.hurtT = 8;
   h.vx = dir * 1.6; h.vy = -1.5;
@@ -1060,8 +1107,9 @@ function useUtil(h) {
 function startRide(o) {
   if (world.carry) return;
   summonBeside(o);
-  world.ride = { h: o };
+  world.ride = { h: o, rearT: RIDE_REAR, trail: [], eye: [], lines: [], air: false };   // rearT: 앞발 들고 일어서는 시간
   o.order = { type: 'follow', label: '주인공을 태움' };
+  dust(cxOf(o) - 4, o.y + o.h, 10); world.shake = Math.max(world.shake, 2);
   sfx.whoosh();
   sayLog(o, '타라. 달린다!');
 }
@@ -1095,7 +1143,53 @@ function syncRide() {
       }
     }
   }
-  if (o.galloping && beat !== o.lastBeat) { o.lastBeat = beat; dust(cxOf(o) - o.face * 9, o.y + o.h, sp > 2 ? 4 : 2); if (beat % 2 === 0) sfx.hoof(); }
+  if (o.galloping && beat !== o.lastBeat) {
+    o.lastBeat = beat; dust(cxOf(o) - o.face * 9, o.y + o.h, sp > 2 ? 4 : 2); if (beat % 2 === 0) sfx.hoof();
+    if (sp > 2.2) for (let i = 0; i < 2; i++) world.parts.push({ x: cxOf(o) - o.face * rand(4, 9), y: o.y + o.h - 1, vx: -o.face * rand(0.6, 1.6), vy: -rand(0.6, 1.6), life: 10, max: 10, color: pick(['#ffd84a', '#fff6c8']), size: 1, grav: 0.12 });   // 빠르면 발굽에서 불티
+  }
+  updateRideFx(o, sp);
+}
+// 멋 효과: 일어서기 시간, 착지 먼지, 잔상 · 외눈 빛 꼬리 · 바람 줄 기록
+const RIDE_REAR = 26;            // 올라탈 때 앞발 들고 일어서는 시간 (프레임)
+const RIDE_FAST = 1.6;           // 이 속도보다 빠르면 잔상 · 바람 줄이 생김
+function updateRideFx(o, sp) {
+  const R = world.ride;
+  if (R.rearT > 0) R.rearT--;
+  // 공중에서 땅에 닿는 순간: 먼지가 크게 일고 화면이 살짝 흔들림
+  if (!katsu.onGround) R.air = true;
+  else if (R.air) { R.air = false; dust(cxOf(o), o.y + o.h, 10); world.shake = Math.max(world.shake, 1.5); sfx.hoof(); }
+  // 잔상: 빠를 때 3프레임마다 지금 모습을 기록 (최대 3개). 느려지면 하나씩 사라짐
+  if (sp > RIDE_FAST && tick % 3 === 0) R.trail.unshift({ x: o.x, y: o.y, w: o.w, h: o.h, kx: katsu.x, ky: katsu.y, face: o.face, gallop: o.gallop, galloping: o.galloping });
+  if (R.trail.length > 3 || (sp <= RIDE_FAST && R.trail.length && tick % 3 === 0)) R.trail.pop();
+  // 외눈 빛 꼬리: 눈 위치를 매 프레임 기록 (최대 10개)
+  const bob = o.galloping ? -Math.abs(Math.sin(o.gallop)) * 0.9 : 0;
+  R.eye.unshift({ x: cxOf(o) + o.face * 7.5 * HORSE_S, y: o.y + o.h + (-14.6 + bob) * HORSE_S });
+  if (R.eye.length > (sp > RIDE_FAST ? 10 : 2)) R.eye.length = sp > RIDE_FAST ? 10 : 2;
+  // 바람 줄: 몸 뒤로 흘러가는 가는 흰 줄
+  if (sp > 1.8 && tick % 2 === 0) R.lines.push({ x: cxOf(o) - o.face * rand(6, 16), y: o.y + o.h - rand(3, 20), len: rand(6, 12) * sp / 2, face: o.face, life: 10 });
+  for (const l of R.lines) { l.life--; l.x -= l.face * 1.2; }
+  R.lines = R.lines.filter(l => l.life > 0);
+}
+// 말 뒤쪽 효과 그리기 (말보다 먼저): 바람 줄 → 잔상 → 외눈 빛 꼬리
+function drawRideFx(h) {
+  const R = world.ride;
+  for (const l of R.lines) { ctx.globalAlpha = l.life / 10 * 0.6; vLine('#e8eaf6', 0.6, [l.x, l.y, l.x - l.face * l.len, l.y]); }
+  R.trail.forEach((g, i) => {
+    ctx.globalAlpha = 0.26 - i * 0.07;
+    drawRideHorse(Object.assign({}, h, { x: g.x, y: g.y, face: g.face, gallop: g.gallop, galloping: g.galloping }), { ghost: true });
+    drawKatsu(g.kx, g.ky - RIDE_LIFT, g.face, save.rank);
+  });
+  ctx.globalAlpha = 1;
+  if (R.eye.length > 2) {
+    const A = HEUKSU.o.accent;
+    ctx.save(); ctx.shadowColor = A; ctx.shadowBlur = 5; ctx.lineCap = 'round';
+    for (let i = 1; i < R.eye.length; i++) {
+      ctx.globalAlpha = (1 - i / R.eye.length) * 0.85;
+      vLine(A, 2 * (1 - i / R.eye.length) + 0.4, [R.eye[i - 1].x, R.eye[i - 1].y, R.eye[i].x, R.eye[i].y]);
+    }
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
 }
 /* ---------- 말이 된 오 그리기 (태우고 있을 때) ----------
    평소 오의 귀여운 모습(검은 네모 얼굴, 삿갓과 귀, 두꺼운 목도리)을 살리고 눈은 묘처럼 하나로,
@@ -1103,20 +1197,33 @@ function syncRide() {
    좌표: (0, 0) = 두 발 사이 땅, 앞쪽이 +x */
 const HORSE_S = 1;              // 말이 된 오의 크기 배율 (평소 흑수와 비슷한 크기)
 const RIDE_LIFT = 10;           // 주인공이 말 등에 앉는 높이
-function drawRideHorse(h) {
-  const A = HEUKSU.o.accent, st = HK_STYLE.o;
+// opt.ghost: 잔상으로 그릴 때 (일어서기 · 공중 자세 · 기록은 건너뜀)
+function drawRideHorse(h, opt = {}) {
+  const A = HEUKSU.o.accent, st = HK_STYLE.o, R = world.ride || {};
   const run = h.galloping, ph = h.gallop || 0;
+  const rear = opt.ghost ? 0 : (R.rearT || 0) / RIDE_REAR;                       // 1 → 0: 앞발 들고 일어섬
+  const air = !opt.ghost && !katsu.onGround && rear <= 0;                          // 점프 중: 도약 자세
+  const sp = Math.abs(katsu.vx);
   const bob = run ? -Math.abs(Math.sin(ph)) * 0.9 : Math.sin(tick * 0.05) * 0.25;   // 달리면 몸이 통통 들썩임
-  const wind = run ? 1 : 0.3, wv = Math.sin(tick * 0.3) * wind;
+  const wind = run || air ? 1 + Math.min(1, sp * 0.3) : 0.3, wv = Math.sin(tick * 0.3) * wind;
   ctx.save();
   ctx.translate(cxOf(h), h.y + h.h);
   ctx.scale((h.face || 1) * HORSE_S, HORSE_S);
+  // 몸 기울기: 일어설 땐 뒷발을 축으로 크게 뒤로 젖힘, 달릴 땐 앞뒤로 흔들, 공중에선 오를 때 고개를 들고 내려올 때 숙임
+  let rot = 0, pvx = 0, pvy = -8;
+  if (rear > 0) { rot = -Math.sin(rear * Math.PI) * 0.6; pvx = -6; pvy = 0; }
+  else if (air) rot = clamp(katsu.vy * 0.05, -0.28, 0.28);
+  else if (run) rot = Math.sin(ph * 2) * 0.045 * Math.min(1, sp / 2);
+  if (rot) { ctx.translate(pvx, pvy); ctx.rotate(rot); ctx.translate(-pvx, -pvy); }
+  if (!opt.ghost) h.rideXf = { rot, px: pvx, py: pvy };                          // 주인공도 같은 각도로 기울게
   const legTop = -5.5 + bob;
   // 다리 하나: 짧고 통통한 허벅지 + 정강이. off = 다리마다 박자 차이
   const leg = (hx, off, col) => {
-    const t = ph + off;
-    const a1 = run ? Math.sin(t) * 0.7 : 0.04;                                   // 앞뒤로 휘두름
-    const bend = run ? Math.max(0, Math.sin(t + 1.2)) * 1.1 : 0.1;              // 무릎 굽힘
+    const t = ph + off, front = hx > 0;
+    let a1 = run ? Math.sin(t) * 0.7 : 0.04;                                     // 앞뒤로 휘두름
+    let bend = run ? Math.max(0, Math.sin(t + 1.2)) * 1.1 : 0.1;                // 무릎 굽힘
+    if (air) { a1 = front ? 0.95 : -0.85; bend = front ? 1.2 : 0.25; }           // 공중: 앞발은 접어 앞으로, 뒷발은 뒤로 쭉
+    if (rear > 0 && front) { a1 = 0.6 + Math.sin(tick * 0.6 + off * 3) * 0.6; bend = 1.1; }   // 일어설 때 앞발을 허공에 휘저음
     const kx = hx + Math.sin(a1) * 2.7, ky = legTop + Math.cos(a1) * 2.7;
     const a2 = a1 - bend * (hx > 0 ? -1 : 1) * 0.8;
     const fx = kx + Math.sin(a2) * 2.7, fy = Math.min(ky + Math.cos(a2) * 2.7, 0);
@@ -1169,6 +1276,20 @@ function drawRideHorse(h) {
   leg(-6.5, 0, HK.body); leg(3.5, Math.PI * 0.7, HK.body);
   ctx.restore();
   h.rideBob = bob * HORSE_S;
+}
+
+// 말 위의 주인공: 말과 같은 각도로 기울고(일어서기 · 도약), 빠를수록 앞으로 숙임
+function drawRider() {
+  const o = world.ride.h, X = o.rideXf || { rot: 0, px: 0, py: 0 }, f = o.face || 1;
+  const lean = Math.min(0.24, Math.abs(katsu.vx) * 0.07) * (katsu.onGround ? 1 : 0.6);
+  const seatX = -1, seatY = -RIDE_LIFT + (o.rideBob || 0);                     // 안장 자리 (말 좌표)
+  ctx.save();
+  ctx.translate(cxOf(o), o.y + o.h); ctx.scale(f, 1);
+  ctx.translate(X.px, X.py); ctx.rotate(X.rot); ctx.translate(-X.px, -X.py);   // 말의 기울기
+  ctx.translate(seatX, seatY); ctx.rotate(lean); ctx.translate(-seatX, -seatY); // 앞으로 숙이기
+  ctx.scale(f, 1); ctx.translate(-(cxOf(o)), -(o.y + o.h));
+  drawKatsu(katsu.x, katsu.y - RIDE_LIFT + (o.rideBob || 0), katsu.face, save.rank);
+  ctx.restore();
 }
 
 /* ---------- 15-0. 길 찾기 (흑수가 막힌 바닥 아래에서 뛰지 않고 돌아서 오게) ----------
@@ -1981,7 +2102,11 @@ function enemyStrike(e, tgt) {
   const reach = { x: e.x - 5, y: e.y - 4, w: e.w + 10, h: e.h + 8 };
   const dmg = (e.stats || ENEMY[e.type]).dmg;
   const dir = e.face;
-  // 주인공은 몸에 닿거나 평타에 맞지 않음 — 적마다 정해진 특수 공격(patterns.js)으로만 피해를 입음
+  // 가까이 붙은 적의 베기: 몸이 깜빡이는 준비 동작(e.wind) 뒤에 휘두르는 공격이라 주인공도 맞음 (회피 · 합으로 막을 수 있음)
+  //  몸에 그냥 닿는 것만으로는 다치지 않음. 특수 공격은 대부분 거리가 있어야 쓰므로, 바짝 붙었을 때는 이 베기로 공격함
+  if (!world.slashes) world.slashes = [];
+  world.slashes.push({ x: cxOf(e) + dir * (e.w / 2 + 3), y: cyOf(e), face: dir, t: 9 });
+  if (overlap(reach, katsu)) hurtKatsu(dmg, dir, e);
   for (const h of world.heuksu) if (h.down <= 0 && overlap(reach, h)) hurtHeuksu(h, dmg + 1, dir);
   void tgt;
 }
@@ -3308,7 +3433,7 @@ let slow = 0;
 function update() {
   if (gameMenuOpen) return;                // 메뉴 창이 열려 있으면 멈춤
   tick++;
-  if (input.pressed('mute')) { const on = !(audio.musicOn || audio.sfxOn); audio.setMusic(on); audio.setSfx(on); }
+  if (input.pressed('mute')) { const on = !(audio.musicOn || audio.sfxOn); audio.setMusic(on); audio.setSfx(on); muteNoteT = 150; }
   screenT++;
   switch (state) {
     case 'title': {
@@ -4027,7 +4152,17 @@ function drawTiles() {
 }
 
 /* ---------- 26. 화면 그리기 ---------- */
-function render() {
+// 개발자 모드 설정 (js/dev.js에서 바꿈). god: 주인공·흑수 무적, clash: 합 항상 발동
+const DEV = { god: false, clash: false };
+let muteNoteT = 0;                     // N키로 소리를 껐다 켰을 때 잠깐 크게 알림
+// 소리가 꺼져 있으면 화면 오른쪽 아래에 항상 작게 표시 (실수로 N키를 눌러 꺼진 걸 알 수 있게)
+function drawMuteNote() {
+  const off = !audio.musicOn && !audio.sfxOn;
+  if (muteNoteT > 0) { muteNoteT--; text(off ? '소리 꺼짐 (N키로 다시 켜기)' : '소리 켜짐', W / 2, H / 2 - 30, 9, off ? '#ff9a9a' : '#7dffa0', 'center'); }
+  if (off) text('소리 꺼짐 · N', W - 5, H - 11, 6, '#ff9a9a', 'right');
+}
+function render() { renderScene(); drawMuteNote(); }
+function renderScene() {
   // 진 교류 화면·선물 팝업·메뉴가 열려 있으면 채팅 기록을 잠시 숨김 (그림을 가리지 않게)
   const cover = state === 'hub' && world && (world.jinView || world.popup || menu);
   if (chatLogEl.classList.contains('hide') !== !!cover) chatLogEl.classList.toggle('hide', !!cover);
@@ -4126,7 +4261,7 @@ function drawWorldScene() {
     if (fo && tick % (8 - fo * 2) === 0) world.parts.push({ x: h.x + rand(0, h.w), y: h.y + h.h - rand(0, 4), vx: rand(-0.2, 0.2), vy: -rand(0.4, 0.9), life: 18, max: 18, color: FOCUS[fo].color, size: 1, grav: 0 });
     if (h.transT > 0 && h.down <= 0) { ctx.globalAlpha = 0.5; for (let i = 0; i < 6; i++) { const a = tick * 0.15 + i * 1.05; px(cxOf(h) + Math.cos(a) * (h.w / 2 + 3), cyOf(h) + Math.sin(a) * (h.h / 2 + 3), 1, 2, HEUKSU[h.id].accent); } ctx.globalAlpha = 1; }
     if (h.fade !== undefined && h.fade < 1) ctx.globalAlpha = Math.max(0.05, h.fade);
-    if (world.ride && world.ride.h === h) drawRideHorse(h);                  // 태우고 있으면 말 모습
+    if (world.ride && world.ride.h === h) { drawRideFx(h); drawRideHorse(h); }   // 태우고 있으면 말 모습 (뒤에 바람 줄 · 잔상 · 눈빛 꼬리)
     else drawHeuksu(h, h.x + (h.liftX || 0), h.y - (h.liftY || 0));
     ctx.globalAlpha = 1;
     // 사의 뱀 팔, 신의 늘어나는 봉
@@ -4136,7 +4271,10 @@ function drawWorldScene() {
   });
   if (katsu.shield) { ctx.globalAlpha = 0.35 + Math.sin(tick * 0.1) * 0.15; ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cxOf(katsu), cyOf(katsu), 10, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1; }
   if (katsu.hideT > 0) ctx.globalAlpha = 0.4 + Math.sin(tick * 0.2) * 0.1;
-  if (!world.dying && !(katsu.inv > 0 && tick % 6 < 3)) drawKatsu(katsu.x, katsu.y - (world.ride ? RIDE_LIFT - (world.ride.h.rideBob || 0) : 0), katsu.face, save.rank);
+  if (!world.dying && !(katsu.inv > 0 && tick % 6 < 3)) {
+    if (world.ride) drawRider();
+    else drawKatsu(katsu.x, katsu.y, katsu.face, save.rank);
+  }
   else if (world.dying > 50) drawKatsu(katsu.x, katsu.y, katsu.face, save.rank, { flash: tick % 4 < 2 });
   ctx.globalAlpha = 1;
   // 흑수의 말풍선과 이름표
