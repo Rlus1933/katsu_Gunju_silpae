@@ -1289,7 +1289,7 @@ function moveTo(h, tx, ty, arrive = 5) {
     else { tx = h.climbTo.x; ty = h.climbTo.y; arrive = 2; if (h.vy >= 0) h.climbTo = null; }
   }
   if (h.onGround && !forceJump) h.climbTo = null;
-  const speed = h.st.speed * (h.hasteT > 0 ? 1.4 : 1) * (h.transT > 0 ? 1.3 : 1) * (h.order && h.order.type === 'guard' ? 1.4 : 1) * (h.order && h.order.type === 'fetch' && hasRelic('mapfrag') ? 1.3 : 1);   // 호위 중엔 1.4배, 지도 조각이 있으면 보물 찾는 술 1.3배
+  const speed = h.st.speed * (1 + focusOf(h).spd) * (h.hasteT > 0 ? 1.4 : 1) * (h.transT > 0 ? 1.3 : 1) * (h.order && h.order.type === 'guard' ? 1.4 : 1) * (h.order && h.order.type === 'fetch' && hasRelic('mapfrag') ? 1.3 : 1);   // 호위 중엔 1.4배, 지도 조각이 있으면 보물 찾는 술 1.3배
   const dx = tx - cxOf(h), dy = ty - (h.y + h.h);
   if (Math.abs(dx) > arrive) h.vx += (Math.sign(dx) * speed - h.vx) * 0.25;
   else h.vx *= 0.6;
@@ -1357,6 +1357,7 @@ function powerMul(h) {
   if (h.burnT > 0) m *= 1.3;                                                          // 유: 혈염도에 불이 붙음
   if (world.cryT > 0) m *= 1.2;                                                       // 유의 함성
   if (h.transT > 0) m *= 1.5;                                                         // 흑수화
+  m *= 1 + focusOf(h).dmg;                                                            // 집중 명령
   return m;
 }
 
@@ -1401,7 +1402,8 @@ function updateHeuksu(h) {
     h.vx *= 0.8; h.vy = Math.min(h.vy + GRAVITY, 6); moveBody(h, false);
     return;
   }
-  h.cd--; h.specCd--;
+  h.cd -= 1 + focusOf(h).atk; h.specCd--;                 // 집중 명령이면 공격 대기시간이 더 빨리 줆
+  if (h.order && h.order.focusT > 0) h.order.focusT--;
   // 미는 추운 곳에서 느려짐
   h.st.speed = heuksuStats(h.id).speed * (h.id === 'mi' && COLD_THEMES.includes(world.stage.theme) ? 0.8 : 1);
   // 모든 흑수: 시간이 지나면 체력이 천천히 회복 (4초마다 1)
@@ -2143,6 +2145,9 @@ function updateProjs() {
       if (solidAt(Math.floor((p.x + (p.vx > 0 ? p.w : 0)) / T), Math.floor((p.y + 2) / T)) || !tileAt(Math.floor((p.x + p.w / 2) / T), Math.floor((p.y + p.h + 1) / T))) p.life = 0;
     }
     if (p.team === 'enemy') {
+      // 주인공 바로 앞까지 온 투사체: 곁의 흑수가 쳐냄 (합)
+      const K = katsu, near = { x: K.x - 5, y: K.y - 5, w: K.w + 10, h: K.h + 10 };
+      if (K.dodge <= 0 && K.inv <= 0 && !world.dying && !world.won && overlap(p, near) && tryDeflect(p)) continue;
       if (overlap(p, katsu)) { hurtKatsu(p.dmg, Math.sign(p.vx) || 1); if (p.kind !== 'wave' && katsu.dodge <= 0) p.life = 0; }
       if (p.heroOnly) continue;                                   // 주인공을 노린 특수 공격은 흑수를 통과함
       for (const h of world.heuksu) {
@@ -2154,6 +2159,7 @@ function updateProjs() {
       for (const e of world.enemies) {
         if (!e.dead && e.spawnT <= 0 && overlap(p, e)) { heuksuHit(p.owner, e, p.dmg); p.life = 0; break; }
       }
+      if (p.deflected && tick % 2 === 0) world.parts.push({ x: p.x + p.w / 2, y: p.y + p.h / 2, vx: 0, vy: 0, life: 8, max: 8, color: '#fff6c8', size: 1, grav: 0 });   // 되받아친 투사체: 빛 꼬리
     }
     if (p.x < -20 || p.y < -40 || p.x > world.map.w * T + 20 || p.y > world.map.h * T + 20) p.life = 0;
   }
@@ -4111,6 +4117,9 @@ function drawWorldScene() {
   ctx.globalAlpha = 1;
   world.heuksu.forEach(h => {
     // 흑수화 중: 몸 주위에 색 기운이 일렁임
+    // 집중 명령 중: 발밑에서 단계 색의 불티가 피어오름 (단계가 높을수록 많이)
+    const fo = h.order && h.order.focus && h.order.focusT > 0 && h.down <= 0 ? h.order.focus : 0;
+    if (fo && tick % (8 - fo * 2) === 0) world.parts.push({ x: h.x + rand(0, h.w), y: h.y + h.h - rand(0, 4), vx: rand(-0.2, 0.2), vy: -rand(0.4, 0.9), life: 18, max: 18, color: FOCUS[fo].color, size: 1, grav: 0 });
     if (h.transT > 0 && h.down <= 0) { ctx.globalAlpha = 0.5; for (let i = 0; i < 6; i++) { const a = tick * 0.15 + i * 1.05; px(cxOf(h) + Math.cos(a) * (h.w / 2 + 3), cyOf(h) + Math.sin(a) * (h.h / 2 + 3), 1, 2, HEUKSU[h.id].accent); } ctx.globalAlpha = 1; }
     if (h.fade !== undefined && h.fade < 1) ctx.globalAlpha = Math.max(0.05, h.fade);
     if (world.ride && world.ride.h === h) drawRideHorse(h);                  // 태우고 있으면 말 모습
@@ -4173,7 +4182,9 @@ function drawHUD() {
     text(d.sign, x, y - 1, 7, h.down > 0 ? '#6a5c80' : d.accent);
     px(x + 9, y + 2, 20, 3, '#120c18');
     px(x + 9, y + 2, Math.round(20 * h.hp / h.maxHp), 3, h.down > 0 ? '#5a4a60' : '#7dd87a');
-    if (chatOpen) text(h.down > 0 ? '쓰러짐' : (h.transT > 0 ? '[흑수화] ' : '') + h.order.label + (isFighting(h) ? '' : ' (소극적)'), x + 32, y - 1, 6.5, h.transT > 0 ? '#ffb04a' : isFighting(h) ? '#e8e0f0' : '#9a8cb0');
+    const fo = h.down <= 0 && h.order && h.order.focus && h.order.focusT > 0 ? h.order.focus : 0;   // 집중 명령 단계: 체력바 아래 작은 칸
+    if (fo) for (let k = 0; k < fo; k++) px(x + 9 + k * 4, y + 6, 3, 1, FOCUS[fo].color);
+    if (chatOpen) text(h.down > 0 ? '쓰러짐' : (h.transT > 0 ? '[흑수화] ' : '') + (fo ? `[${FOCUS[fo].name}] ` : '') + h.order.label + (isFighting(h) ? '' : ' (소극적)'), x + 32, y - 1, 6.5, h.transT > 0 ? '#ffb04a' : isFighting(h) ? '#e8e0f0' : '#9a8cb0');
   });
   // 오른쪽 위: 라운드와 목표
   text(`ROUND ${world.idx + 1}/13 · ${world.stage.name} (${world.area + 1}/${world.areaTotal})`, W - 5, 3, 7, '#e8e0f0', 'right');

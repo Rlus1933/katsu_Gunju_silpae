@@ -234,6 +234,15 @@ function resolveZone(dir, zone, dirV) {
     let anchor;
     if (zone.anchor) anchor = { x: zone.anchor[0] * T + T / 2, y: (zone.anchor[1] + 1) * T };
     else anchor = findStand(clamp(kx, rect.x + 8, rect.x + rect.w - 8), rect.y + 4, Math.ceil(rect.h / T) + 2) || { x: kx, y: ky };
+    // 이름에 방향이 있는 구역(왼쪽 통로 · 오른쪽 통로 …)인데 주인공이 이미 그 구역 안(또는 그 너머)에 있으면:
+    // 정해진 자리(구역 입구 = 맵 가운데 쪽)로 되돌아가지 않고, 주인공보다 그 방향으로 앞에 섬
+    // (예: 오른쪽 끝에 있을 때 "오른쪽 통로를 맡아" → 주인공의 오른쪽에 섬. 예전에는 왼쪽 입구로 돌아가 왼쪽을 맡는 것처럼 보였음)
+    const side = /오른|우측|동쪽/.test(zone.name) ? 1 : /왼|좌측|서쪽/.test(zone.name) ? -1 : 0;
+    const inside = side > 0 ? kx >= rect.x : side < 0 ? kx <= rect.x + rect.w : false;
+    if (side && inside) {
+      const tx = clamp(kx + side * 56, rect.x + 8, rect.x + rect.w - 8);
+      anchor = findStand(tx, ky - 20) || findStand(tx, rect.y + 4, Math.ceil(rect.h / T) + 2) || anchor;
+    }
     return { name: zone.name, rect, anchor };
   }
   if (dir === 'front') dir = K.face > 0 ? 'right' : 'left';
@@ -328,9 +337,59 @@ function pickBest(cands, targets, n) {
 /* ---------- 6. 명령 실행 ---------- */
 const ORDER_LABEL = { follow: '따라가기', guard: '{이름} 호위', wait: '대기', free: '자유 전투', fetch: '보물 찾아오기' };
 
+/* ---------- 집중 명령: 한 명에게, 자세하게 시킬수록 그 명령을 하는 동안 강해짐 ----------
+   점수 = 받는 흑수 수(1명 +2, 2명 +1, 3명 이상 -1, 이름 없이 AI에게 맡기면 0)
+        + 자세한 정도(방향·장소 +1, 위/아래까지 +1, 적 종류 +1, 가까운/약한/강한 +1, 먼저 +1, 방법 +1)
+   2점 = 1단계 「집중」, 3~4점 = 2단계 「전념」, 5점 이상 = 3단계 「혼신」. 30초 동안 또는 다른 명령을 받을 때까지 */
+const MANNER_WORDS = /(빠르게|재빨리|신속|조용히|몰래|등\s?뒤|뒤로\s?돌아|뛰어올라|확실히|끝까지|반드시|절대|하나도\s?남김|한\s?놈도)/;
+const FOCUS = [
+  null,
+  { name: '집중', dmg: 0.15, spd: 0.10, atk: 0.10, color: '#9ad8ff' },
+  { name: '전념', dmg: 0.30, spd: 0.20, atk: 0.20, color: '#ffe066' },
+  { name: '혼신', dmg: 0.50, spd: 0.30, atk: 0.30, color: '#ff9a4a' },
+];
+const FOCUS_TIME = 1800;                                   // 30초
+const NO_FOCUS = { dmg: 0, spd: 0, atk: 0 };
+// 이 흑수가 지금 받는 집중 보너스 (게임 본체에서 공격력 · 이동 속도 · 공격 속도에 곱함)
+function focusOf(h) {
+  const o = h.order;
+  return o && o.focus && o.focusT > 0 && h.down <= 0 ? FOCUS[o.focus] : NO_FOCUS;
+}
+// 절 하나의 집중 단계 계산
+function commandFocus(c, n, auto) {
+  let pts = 0;
+  if (!auto && !c.all && !c.rest) pts += n === 1 ? 2 : n === 2 ? 1 : -1;
+  else if (n >= 3) pts -= 1;
+  if (c.dir || c.zone) pts++;
+  if (c.dirV) pts++;
+  if (c.tag || c.type) pts++;
+  if (c.pick) pts++;
+  if (c.prio) pts++;
+  if (MANNER_WORDS.test(c.raw)) pts++;
+  return pts >= 5 ? 3 : pts >= 3 ? 2 : pts >= 2 ? 1 : 0;
+}
+let focusClause = null;                                    // 지금 처리 중인 절과, 그 절로 일을 받은 흑수들
+// 절 처리가 끝나면: 받은 흑수 수와 자세한 정도로 집중 단계를 정해 명령에 붙임
+function settleFocus() {
+  const F = focusClause; focusClause = null;
+  if (!F || !F.list.length || F.c.act === 'wait') return;
+  const lv = commandFocus(F.c, F.list.length, F.auto);
+  if (!lv) return;
+  const D = FOCUS[lv];
+  F.list.forEach(h => {
+    if (!h.order || !h.order.cmd) return;
+    h.order.focus = lv; h.order.focusT = FOCUS_TIME;
+    popText(cxOf(h), h.y - 14, `${D.name}!`, D.color, 7 + lv);
+    burst(cxOf(h), cyOf(h), D.color, 6 + lv * 3, 1.4);
+  });
+  const names = F.list.map(h => HEUKSU[h.id].sign).join('·');
+  chatLog('집중 명령', `${names} ${D.name}(${lv}단계) — 30초 동안 공격력 +${D.dmg * 100}%, 이동 속도 +${D.spd * 100}%, 공격 속도 +${D.atk * 100}%`, D.color);
+}
+
 let assignedNow = null;
 function giveOrder(h, order) {
   if (assignedNow) assignedNow.add(h);
+  if (focusClause && !focusClause.list.includes(h)) focusClause.list.push(h);
   order.cmd = true;                       // 주인공이 직접 내린 명령 표시
   h.order = order;
   h.target = null;
@@ -385,6 +444,8 @@ function executeCommand(text) {
   assignedNow = assigned;
   let applied = false;
   for (const c of orders) {
+    settleFocus();                                  // 앞 절의 집중 단계를 정리
+    focusClause = { c, auto: false, list: [] };
     // 누구에게 시킬지 정하기
     let who = c.who.map(id => world.heuksu.find(h => h.id === id)).filter(Boolean);
     const downed = who.filter(h => h.down > 0);
@@ -404,6 +465,7 @@ function executeCommand(text) {
       if (!who.length) { chatLog('안내', '지금 쉬고 있는 흑수가 없어요.', '#a89cb8'); continue; }
     }
     const auto = !c.who.length && !c.all && !c.rest;
+    focusClause.auto = auto;
 
     // 흑수화: 비장의 수단. 10초 동안 크게 강해짐 (흑수마다 60초에 한 번)
     if (c.transform) {
@@ -565,6 +627,7 @@ function executeCommand(text) {
       applied = applied || who.length > 0;
     }
   }
+  settleFocus();                                    // 마지막 절의 집중 단계
 
   if (applied) {
     // 명령 횟수만 셈 (전체 / 이번 라운드). 라운드를 깨면 이번 라운드 횟수를 보여 줌

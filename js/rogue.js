@@ -681,10 +681,8 @@ function breakCombo() {
   if (c.n >= 3) popText(cxOf(katsu), katsu.y - 18, `${c.n}연속 끊김`, '#9a8cb0', 6);
   c.t = 0; c.n = 0;
 }
-// 합: 주인공 곁(44픽셀 안)의 흑수가 주인공을 노린 적의 공격을 도중에 받아침
-//  흑수마다 5초에 한 번. 막은 적은 튕겨 나가 잠깐 휘청이고, 칼끝이 부딪힌 곳에 불꽃이 튐
-function tryClash(e, dir) {
-  if (!e || e.dead || world.kind !== 'stage' || (world.clashCd || 0) > 0) return false;
+// 합에 나설 흑수: 주인공 곁(44픽셀 안)에서 대기시간이 끝난 가장 가까운 흑수
+function clashGuard() {
   const K = katsu;
   let h = null, bd = 44;
   for (const o of world.heuksu) {
@@ -692,14 +690,34 @@ function tryClash(e, dir) {
     const d = Math.hypot(cxOf(o) - cxOf(K), cyOf(o) - cyOf(K));
     if (d < bd) { bd = d; h = o; }
   }
-  if (!h) return false;
-  const side = Math.sign(cxOf(e) - cxOf(K)) || -dir || 1;          // 적이 있는 쪽
-  // 흑수가 주인공 앞(적 쪽)으로 뛰어듦 (그 자리가 막혀 있으면 제자리에서 받아침)
+  return h;
+}
+// 흑수가 주인공 앞(side 쪽)으로 뛰어듦 (그 자리가 막혀 있으면 제자리에서 받아침)
+function clashStep(h, side) {
+  const K = katsu;
   const nx = cxOf(K) + side * (K.w / 2 + h.w / 2 + 1) - h.w / 2, ny = K.y + K.h - h.h;
   if (bodyFree(nx, ny, h.w, h.h)) { h.x = nx; h.y = ny; }
   h.face = side; h.vx = -side * 1.2; h.vy = Math.min(h.vy, -0.8);
-  h.clashCd = 300; h.clashT = 14;
+  h.clashCd = 300; h.clashT = 18;
   world.clashCd = 40;
+}
+// 불꽃 · 소리 · 글자 · 멈칫 (근접 합과 투사체 쳐내기가 같이 씀)
+function clashSparks(h, fx, fy, side, big = true) {
+  for (let i = 0; i < (big ? 16 : 9); i++) world.parts.push({ x: fx, y: fy, vx: rand(-2.6, 2.6) + side * 0.6, vy: rand(-3, -0.3), life: 12 + Math.floor(rand(0, 10)), max: 22, color: pick(['#fff6c8', '#ffd84a', '#ffb04a', '#ffffff']), size: 1, grav: 0.18 });
+  if (!world.clashFx) world.clashFx = [];
+  world.clashFx.push({ x: fx, y: fy, hx: cxOf(h), hy: cyOf(h), side, t: 12 });
+  popText(fx, fy - 10, pick(['챙!', '캉!', '합!']), '#fff6c8', big ? 8 : 7);
+  world.hitStop = Math.max(world.hitStop || 0, big ? 4 : 2); world.shake = Math.max(world.shake, big ? 2 : 1);
+  clashSound();
+}
+// 합: 주인공 곁의 흑수가 주인공을 노린 적의 근접 공격을 도중에 받아침
+//  흑수마다 5초에 한 번. 막은 적은 튕겨 나가 잠깐 휘청이고, 칼끝이 부딪힌 곳에 불꽃이 튐
+function tryClash(e, dir) {
+  if (!e || e.dead || world.kind !== 'stage' || (world.clashCd || 0) > 0) return false;
+  const h = clashGuard();
+  if (!h) return false;
+  const K = katsu, side = Math.sign(cxOf(e) - cxOf(K)) || -dir || 1;   // 적이 있는 쪽
+  clashStep(h, side);
   // 적: 튕겨 나가고 하던 공격이 끊김 (보스 · 미니보스는 살짝만 밀림)
   const big = e.type === 'boss' || !!e.mb;
   e.vx = side * (big ? 1 : 2.8);
@@ -709,15 +727,36 @@ function tryClash(e, dir) {
     if (e.pat) endPat(e, 70);
   }
   K.inv = Math.max(K.inv, 24);
-  // 불꽃: 흑수와 적 사이, 칼이 부딪힌 자리
   const fx = side > 0 ? Math.min(h.x + h.w + 2, cxOf(e)) : Math.max(h.x - 2, cxOf(e)), fy = cyOf(h) - 1;
-  for (let i = 0; i < 16; i++) world.parts.push({ x: fx, y: fy, vx: rand(-2.6, 2.6) + side * 0.6, vy: rand(-3, -0.3), life: 12 + Math.floor(rand(0, 10)), max: 22, color: pick(['#fff6c8', '#ffd84a', '#ffb04a', '#ffffff']), size: 1, grav: 0.18 });
-  if (!world.clashFx) world.clashFx = [];
-  world.clashFx.push({ x: fx, y: fy, hx: cxOf(h), hy: cyOf(h), side, t: 12 });
-  popText(fx, fy - 10, pick(['챙!', '캉!', '합!']), '#fff6c8', 8);
-  world.hitStop = Math.max(world.hitStop || 0, 4); world.shake = Math.max(world.shake, 2);
-  clashSound();
+  clashSparks(h, fx, fy, side, true);
   if (Math.random() < 0.4) say(h, pick(['어딜!', '제가 막겠습니다!', '물러서라!', `${HERO}에게 손대지 마!`]));
+  return true;
+}
+// 투사체 쳐내기: 주인공에게 날아오는 적의 투사체를 곁의 흑수가 베어 되받아침
+//  방금 합을 한 흑수(0.3초 안)는 이어서 날아오는 투사체도 대기시간 없이 연달아 쳐냄 (3연발 · 탄막 대비)
+//  되받아친 투사체는 가까운 적에게 날아가 그 흑수의 공격으로 피해를 줌. 충격파는 그 자리에서 끊음
+function tryDeflect(p) {
+  if (world.kind !== 'stage') return false;
+  const K = katsu;
+  let h = world.heuksu.find(o => o.clashT > 0 && o.down <= 0 && Math.hypot(cxOf(o) - cxOf(K), cyOf(o) - cyOf(K)) < 34);
+  const side = Math.abs(p.vx) > 0.3 ? -Math.sign(p.vx) : (Math.sign(p.x + p.w / 2 - cxOf(K)) || K.face);   // 투사체가 오는 쪽
+  if (!h) {
+    if ((world.clashCd || 0) > 0) return false;
+    h = clashGuard();
+    if (!h) return false;
+    clashStep(h, side);
+    if (Math.random() < 0.35) say(h, pick(['쳐낸다!', '그깟 화살!', '맡겨라!']));
+  }
+  const fx = p.x + p.w / 2, fy = p.y + p.h / 2;
+  clashSparks(h, fx, fy, side, false);
+  if (p.kind === 'wave') { p.life = 0; return true; }
+  // 되받아치기: 가까운 적을 향해, 그 흑수의 공격으로 날아감
+  const t = nearestEnemyTo(fx, fy, 180);
+  const sp = Math.max(3, Math.hypot(p.vx, p.vy) * 1.2);
+  if (t) { const dx = cxOf(t) - fx, dy = cyOf(t) - fy, d = Math.hypot(dx, dy) || 1; p.vx = dx / d * sp; p.vy = dy / d * sp; }
+  else { p.vx = side * sp; p.vy = -0.5; }
+  p.grav = 0; p.team = 'hero'; p.owner = h; p.heroOnly = false; p.deflected = true; p.life = 90;
+  p.dmg = Math.max(2, h.st.dmg * powerMul(h) * 1.2);
   return true;
 }
 // 쇠끼리 부딪히는 소리 (챙!)
@@ -727,7 +766,7 @@ function clashSound() {
   audio.tone(3100, 0.14, { type: 'triangle', vol: 0.03, slide: -400 });
   audio.noise(0.06, { vol: 0.06, freq: 4000, filter: 'highpass' });
 }
-// 매 프레임: 연속 처치 시간, 합 대기시간과 불꽃 효과
+// 매 프레임: 연속 처치 시간, 합 대기시간과 불꽃 효과 (clashT: 합 직후 0.3초는 투사체를 연달아 쳐낼 수 있음)
 function updateFun() {
   const c = world.combo;
   if (c && c.t > 0) { c.t--; if (c.pop > 0) c.pop--; if (c.t === 0) c.n = 0; }
