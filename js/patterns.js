@@ -41,7 +41,7 @@ function bodySlam(e, box, dmg, knock = 0) {
   const p = e.pat, dir = Math.sign(cxOf(katsu) - cxOf(e)) || e.face;
   if (!p.hitSet.has(katsu) && overlap(box, katsu)) {
     p.hitSet.add(katsu);
-    hurtKatsu(dmg, dir);
+    hurtKatsu(dmg, dir, e);
     if (knock && katsu.dodge <= 0) { katsu.vx = dir * knock; katsu.vy = -2.4; }
   }
   for (const h of world.heuksu) {

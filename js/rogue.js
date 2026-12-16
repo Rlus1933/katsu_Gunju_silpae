@@ -2,14 +2,16 @@
 /* =============================================================
    rogue.js — 매번 다른 판을 만드는 무작위 요소
    1) 갈림길: 구역을 지날 때마다 다음 길을 3장 중 1장 고름 (축복 · 황금 · 정예 · 기연 · 휴식 · 광기)
-   2) 축복: 라운드 동안만 유지되는 강화. 6가지 속성, 같은 속성 2개면 「공명」 효과
+   2) 축복: 한 번 고르면 끝까지 쌓이는 강화. 같은 축복은 3단계까지, 같은 속성 2종류면 「공명」
    3) 정예 적: 무작위 변이(거대 · 신속 · 분열 · 폭발 · 재생 · 가시)를 가진 강한 적
    4) 보물 도깨비: 가끔 나타나 도망치는 적. 잡으면 골드가 쏟아짐
    5) 기연: 떠돌이 상인 · 수상한 제단 · 도박 항아리 · 맑은 샘 · 저주받은 상자
    탐험 구역의 지형도 들어갈 때마다 새로 만들어짐
    ============================================================= */
 
-/* ---------- 1. 축복 (라운드 동안 유지) ---------- */
+/* ---------- 1. 축복 (한 번 고르면 게임 끝까지 계속 쌓임) ----------
+   같은 축복을 또 고르면 단계가 올라감 (최대 3단계)
+   v: 단계별 수치 [1단계, 2단계, 3단계] */
 const ELEMENTS = {
   fire:    { name: '화염',   color: '#ff8a4a', set: '공명: 화상 피해 2배, 폭발 범위 1.5배' },
   poison:  { name: '독',     color: '#7ad86a', set: '공명: 독·화상에 걸린 적이 받는 피해 +25%' },
@@ -18,46 +20,66 @@ const ELEMENTS = {
   gold:    { name: '황금',   color: '#ffd84a', set: '공명: 줍는 골드 +50%' },
   life:    { name: '생명',   color: '#7dffa0', set: '공명: 주인공 최대 체력 +3' },
 };
+const MAX_BOON_LV = 3;
 const BOONS = [
-  { id: 'emberclaw', el: 'fire',    name: '불씨 발톱',   desc: '흑수의 공격이 25% 확률로 적을 불태움 (3초 동안 화상)' },
-  { id: 'blastcore', el: 'fire',    name: '폭염의 핵',   desc: '적이 쓰러질 때 터져서 주변 적에게 피해 3' },
-  { id: 'firesoul',  el: 'fire',    name: '타오르는 혼', desc: '흑수 공격력 +15%' },
-  { id: 'venom',     el: 'poison',  name: '독 묻은 발톱', desc: '흑수의 공격이 25% 확률로 적을 중독시킴 (5초)' },
-  { id: 'plague',    el: 'poison',  name: '역병 주머니', desc: '중독된 적이 쓰러지면 주변 적에게 독이 옮음' },
-  { id: 'antidote',  el: 'poison',  name: '해독 향낭',   desc: '주인공이 받는 공격을 25% 확률로 막음' },
-  { id: 'chain',     el: 'thunder', name: '번개 고리',   desc: '흑수의 공격이 15% 확률로 주변 적 2명에게 번개 (피해의 60%)' },
-  { id: 'gale',      el: 'thunder', name: '질풍 신발',   desc: '주인공 이동 속도 +15%, 회피 대기시간 -40%' },
-  { id: 'warddrum',  el: 'thunder', name: '천둥 북',     desc: '흑수의 공격 간격 -15%' },
-  { id: 'cloak',     el: 'shadow',  name: '그림자 망토', desc: '회피 무적 시간 2배' },
-  { id: 'ambush',    el: 'shadow',  name: '암습 비수',   desc: '기절했거나 등을 보인 적에게 흑수 피해 +50%' },
-  { id: 'soul',      el: 'shadow',  name: '흡혼',        desc: '흑수가 적을 쓰러뜨리면 그 흑수 체력 2 회복' },
-  { id: 'goldhand',  el: 'gold',    name: '황금 손',     desc: '적을 쓰러뜨릴 때마다 골드 +2' },
-  { id: 'greed',     el: 'gold',    name: '탐욕의 인장', desc: '가진 골드 100마다 흑수 공격력 +4% (최대 +32%)' },
-  { id: 'lucky',     el: 'gold',    name: '행운 엽전',   desc: '보물 상자 유물 확률 2배, 정예를 쓰러뜨리면 흑수환 +2' },
-  { id: 'bone',      el: 'life',    name: '굳센 뼈',     desc: '흑수 최대 체력 +30%' },
-  { id: 'dew',       el: 'life',    name: '생명의 이슬', desc: '흑수 자연 회복 4배, 주인공은 15초마다 체력 1 회복' },
-  { id: 'phoenix',   el: 'life',    name: '불사조 깃털', desc: '흑수가 쓰러지면 구역마다 한 번, 바로 절반 체력으로 일어남' },
+  // 화염: 흑수 공격력 · 화상 · 처치 폭발
+  { id: 'firesoul',  el: 'fire',    name: '타오르는 혼', v: [15, 30, 45],     desc: v => `모든 흑수 공격력 +${v}%` },
+  { id: 'emberclaw', el: 'fire',    name: '불씨 발톱',   v: [20, 30, 40],     desc: v => `흑수 공격이 ${v}% 확률로 적을 3초 동안 불태움` },
+  { id: 'blastcore', el: 'fire',    name: '폭염의 핵',   v: [3, 5, 8],        desc: v => `적이 쓰러질 때 터져서 주변 적에게 피해 ${v}` },
+  // 독: 상태 이상 · 약점 · 주인공 보호
+  { id: 'venom',     el: 'poison',  name: '독 묻은 발톱', v: [25, 35, 50],    desc: v => `흑수 공격이 ${v}% 확률로 적을 5초 동안 중독시킴` },
+  { id: 'weakpoint', el: 'poison',  name: '약점 노출',   v: [25, 40, 60],     desc: v => `독·화상·기절 상태인 적에게 흑수 피해 +${v}%` },
+  { id: 'antidote',  el: 'poison',  name: '해독 향낭',   v: [20, 30, 40],     desc: v => `주인공이 받는 공격을 ${v}% 확률로 막음` },
+  // 번개: 공격 속도 · 이동 · 연쇄 번개
+  { id: 'warddrum',  el: 'thunder', name: '천둥 북',     v: [12, 22, 30],     desc: v => `흑수 공격 속도 +${v}%` },
+  { id: 'gale',      el: 'thunder', name: '질풍 신발',   v: [12, 22, 32],     desc: v => `주인공 이동 속도 +${v}%, 회피 대기시간 -${v + 18}%` },
+  { id: 'chain',     el: 'thunder', name: '번개 고리',   v: [15, 22, 30],     desc: (v, lv) => `흑수 공격이 ${v}% 확률로 주변 적 ${lv + 1}명에게 번개` },
+  // 그림자: 치명타 · 회피 · 흡혈
+  { id: 'crit',      el: 'shadow',  name: '급소 찌르기', v: [12, 20, 30],     desc: v => `흑수 공격이 ${v}% 확률로 치명타 (피해 2배)` },
+  { id: 'cloak',     el: 'shadow',  name: '그림자 망토', v: [6, 12, 18],      desc: v => `회피 무적 시간 +${Math.round(v / 10 * 100)}%` },
+  { id: 'soul',      el: 'shadow',  name: '흡혼',        v: [2, 3, 5],        desc: v => `흑수가 적을 쓰러뜨리면 그 흑수 체력 ${v} 회복` },
+  // 황금: 돈 · 상점 · 현상금
+  { id: 'goldhand',  el: 'gold',    name: '황금 손',     v: [2, 4, 6],        desc: v => `적을 쓰러뜨릴 때마다 골드 +${v}` },
+  { id: 'bargain',   el: 'gold',    name: '흥정 솜씨',   v: [15, 25, 35],     desc: v => `휴식처 상점 가격 -${v}%` },
+  { id: 'bounty',    el: 'gold',    name: '현상금 사냥', v: [25, 50, 80],     desc: (v, lv) => `정예·미니보스를 쓰러뜨리면 골드 +${v}, 흑수환 +${lv + 1}` },
+  // 생명: 체력 · 회복 · 부활
+  { id: 'heart',     el: 'life',    name: '강철 심장',   v: [2, 4, 6],        desc: v => `주인공 최대 체력 +${v}` },
+  { id: 'bone',      el: 'life',    name: '굳센 뼈',     v: [25, 50, 75],     desc: v => `모든 흑수 최대 체력 +${v}%` },
+  { id: 'dew',       el: 'life',    name: '생명의 이슬', v: [3, 5, 7],        desc: v => `흑수 자연 회복 ${v}배, 주인공은 ${19 - v * 2}초마다 체력 1 회복` },
+  { id: 'phoenix',   el: 'life',    name: '불사조 깃털', v: [1, 2, 3],        desc: v => `쓰러진 흑수가 구역마다 ${v}번 바로 절반 체력으로 일어남` },
 ];
 const boonById = id => BOONS.find(b => b.id === id);
-function myBoons() { if (!save.boons) save.boons = []; return save.boons; }
-function hasBoon(id) { return !!save.boons && save.boons.includes(id); }
-function elCount(el) { return myBoons().filter(id => (boonById(id) || {}).el === el).length; }
+// 내 축복 목록 (같은 이름이 여러 번 = 단계). 예전 저장의 없어진 축복은 정리
+function myBoons() {
+  if (!save.boons) save.boons = [];
+  if (save.boons.some(id => !boonById(id))) save.boons = save.boons.filter(id => boonById(id));
+  return save.boons;
+}
+function boonLv(id) { return save.boons ? Math.min(MAX_BOON_LV, save.boons.filter(x => x === id).length) : 0; }
+function hasBoon(id) { return boonLv(id) > 0; }
+// 지금 단계의 수치 (없으면 0)
+function bv(id) { const lv = boonLv(id); return lv ? boonById(id).v[lv - 1] : 0; }
+function boonDesc(B, lv) { return B.desc(B.v[lv - 1], lv); }
+// 속성 개수: 서로 다른 축복 종류 수 (2종류면 공명)
+function elCount(el) { return new Set(myBoons().filter(id => boonById(id).el === el)).size; }
 function resonance(el) { return elCount(el) >= 2; }
 
 // 흑수 능력치에 축복 반영 (heuksuStats에서 부름)
 function boonStats(st) {
   if (!save.boons || !save.boons.length) return st;
-  if (hasBoon('firesoul')) st.dmg *= 1.15;
-  if (hasBoon('warddrum')) st.cd = Math.round(st.cd * 0.85);
-  if (hasBoon('bone')) st.maxHp = Math.round(st.maxHp * 1.3);
-  if (hasBoon('dew')) st.regen *= 4;
+  st.dmg *= 1 + bv('firesoul') / 100;
+  st.cd = Math.round(st.cd / (1 + bv('warddrum') / 100));
+  st.maxHp = Math.round(st.maxHp * (1 + bv('bone') / 100));
+  if (hasBoon('dew')) st.regen *= bv('dew');
   return st;
 }
-function boonHeroHp() { return resonance('life') ? 3 : 0; }
-function heroSpeedMul() { return hasBoon('gale') ? 1.15 : 1; }
-function dashCdMul() { return hasBoon('gale') ? 0.6 : 1; }
-function dodgeBonus() { return hasBoon('cloak') ? 10 : 0; }
-function rogueBlockHit() { return hasBoon('antidote') && Math.random() < 0.25; }
+function boonHeroHp() { return (resonance('life') ? 3 : 0) + bv('heart'); }
+function heroSpeedMul() { return 1 + bv('gale') / 100; }
+function dashCdMul() { return hasBoon('gale') ? 1 - (bv('gale') + 18) / 100 : 1; }
+function dodgeBonus() { return bv('cloak'); }
+function rogueBlockHit() { return hasBoon('antidote') && Math.random() < bv('antidote') / 100; }
+// 상점 가격 (흥정 솜씨 반영)
+function shopPrice(p) { return Math.max(1, Math.round(p * (1 - bv('bargain') / 100))); }
 // 축복을 얻으면 흑수 능력치와 주인공 최대 체력을 다시 계산
 function refreshStats() {
   if (!world || world.kind !== 'stage') return;
@@ -68,24 +90,33 @@ function gainBoon(id) {
   const B = boonById(id), E = ELEMENTS[B.el];
   const before = resonance(B.el);
   myBoons().push(id);
+  const lv = boonLv(id);
   refreshStats();
-  chatLog('축복', `「${B.name}」(${E.name}) — ${B.desc}`, E.color);
+  chatLog('축복', `「${B.name}」 ${lv}단계 (${E.name}) — ${boonDesc(B, lv)}`, E.color);
+  if (lv > 1) banner(`${B.name} ${lv}단계!`);
   if (!before && resonance(B.el)) { banner(`${E.name} 공명!`); chatLog('축복', `${E.name} ${E.set}`, E.color); }
   sfx.gift();
 }
-// 축복 3장 중 1장 고르기. 이미 가진 속성일수록 잘 나옴 (공명을 노리기 쉽게)
+// 축복 3장 중 1장 고르기. 이미 가진 축복(강화)과 같은 속성일수록 잘 나옴
 function offerBoons(title, then) {
-  const left = BOONS.filter(b => !hasBoon(b.id));
-  if (!left.length) { save.hwan += 10; chatLog('축복', '모든 축복을 이미 가졌어요. 대신 흑수환 10개를 얻었어요.', '#c89aff'); if (then) then(); return; }
+  const left = BOONS.filter(b => boonLv(b.id) < MAX_BOON_LV);
+  if (!left.length) { save.hwan += 10; chatLog('축복', '모든 축복이 최고 단계예요. 대신 흑수환 10개를 얻었어요.', '#c89aff'); if (then) then(); return; }
   const pool = left.slice(), picks = [];
   while (picks.length < 3 && pool.length) {
-    const ws = pool.map(b => 1 + elCount(b.el) * 1.5);
+    const ws = pool.map(b => 1 + elCount(b.el) * 1.2 + (hasBoon(b.id) ? 1.5 : 0));
     let r = Math.random() * ws.reduce((a, b) => a + b, 0), i = 0;
     while (r > ws[i]) r -= ws[i++];
     picks.push(pool.splice(Math.min(i, pool.length - 1), 1)[0]);
   }
-  openChoice(title || '축복을 하나 고르세요', '이 라운드가 끝날 때까지 유지돼요. 같은 속성 2개 = 공명',
-    picks.map(b => ({ tag: ELEMENTS[b.el].name + (elCount(b.el) ? ` (${elCount(b.el)}→${elCount(b.el) + 1})` : ''), name: b.name, desc: b.desc, color: ELEMENTS[b.el].color, act: () => { gainBoon(b.id); if (then) then(); } })));
+  openChoice(title || '축복을 하나 고르세요', '고른 축복은 끝까지 쌓여요 · 같은 축복 = 강화(최대 3단계) · 같은 속성 2종류 = 공명',
+    picks.map(b => {
+      const lv = boonLv(b.id), E = ELEMENTS[b.el];
+      return {
+        tag: lv ? `강화 ${lv}→${lv + 1}단계` : `${E.name} · 새 축복`,
+        name: b.name, desc: boonDesc(b, lv + 1), color: E.color,
+        act: () => { gainBoon(b.id); if (then) then(); },
+      };
+    }));
 }
 
 /* ---------- 2. 고르기 화면 (카드 / 목록) ---------- */
@@ -188,10 +219,9 @@ function openPathChoice(area, done) {
     } };
   }));
 }
-// 라운드 시작: 첫 구역으로 가는 길을 고름 (같은 라운드를 다시 도전할 때는 이미 고른 길을 그대로 씀)
+// 라운드 시작: 첫 구역으로 가는 길을 고름 (같은 라운드를 다시 도전할 때는 이미 고른 길을 그대로 씀). 축복은 그대로 이어짐
 function rogueStageStart(idx, area) {
   if (save.pathMod && save.pathMod.round === idx) return;
-  save.boons = [];
   openPathChoice(area, () => {
     stageSave = JSON.stringify(save);
     writeSave();
@@ -213,7 +243,7 @@ function pathReward() {
   chatLog('정예의 길', '정예의 길을 끝냈어요! 흑수환 +8, 골드 +60', '#ff8a6a');
   popText(cxOf(katsu), katsu.y - 14, '흑수환 +8 · 골드 +60', '#ffd84a', 7);
 }
-function rogueFinish() { pathReward(); save.boons = []; save.pathMod = null; }
+function rogueFinish() { pathReward(); save.pathMod = null; }       // 축복은 지우지 않고 다음 라운드로 이어짐
 
 /* ---------- 4. 구역을 만든 뒤: 정예 · 도깨비 · 기연 배치 ---------- */
 // 주인공 시작점에서 걸어서 갈 수 있는 무작위 자리 (발 위치)
@@ -309,10 +339,11 @@ let procLock = false;                                  // 번개 · 폭발이 �
 const isHeuksu = by => !!(by && by.order && HEUKSU[by.id]);
 // 흑수가 주는 피해에 축복 반영
 function boonDamage(e, dmg, by) {
-  if (!isHeuksu(by) || !save.boons || !save.boons.length) return dmg;
-  let m = 1;
-  if (hasBoon('greed')) m *= 1 + Math.min(0.32, Math.floor((save.gold || 0) / 100) * 0.04);
-  if (hasBoon('ambush') && (e.stunT > 0 || (e.mb && e.mb.state === 'groggy') || Math.sign(cxOf(by) - cxOf(e)) === -e.face)) m *= 1.5;
+  if (!isHeuksu(by)) return dmg;
+  let m = 1 + comboBonus();                                         // 연속 처치 보너스
+  if (!procLock && hasBoon('crit') && Math.random() < bv('crit') / 100) { m *= 2; e.critHit = true; }
+  const ailing = e.poisonT > 0 || e.burnT > 0 || e.stunT > 0 || (e.mb && e.mb.state === 'groggy');
+  if (hasBoon('weakpoint') && ailing) m *= 1 + bv('weakpoint') / 100;
   if (resonance('poison') && (e.poisonT > 0 || e.burnT > 0)) m *= 1.25;
   return Math.max(1, Math.round(dmg * m));
 }
@@ -321,9 +352,9 @@ function boonOnHit(e, dmg, by) {
   if (!isHeuksu(by) || procLock) return;
   if (e.elite === 'thorns' && Math.random() < 0.3) hurtHeuksu(by, 1, Math.sign(cxOf(by) - cxOf(e)) || 1);
   if (e.dead || !save.boons || !save.boons.length) return;
-  if (hasBoon('emberclaw') && Math.random() < 0.25) { e.burnT = 180; e.burnBy = by; }
-  if (hasBoon('venom') && Math.random() < 0.25) { e.poisonT = Math.max(e.poisonT, 300); e.poisonDmg = Math.max(e.poisonDmg || 0, 1); e.poisonBy = by; }
-  if (hasBoon('chain') && Math.random() < (resonance('thunder') ? 0.3 : 0.15)) lightning(cxOf(e), cyOf(e), 70, 2, Math.max(2, Math.round(dmg * 0.6)), by, e);
+  if (hasBoon('emberclaw') && Math.random() < bv('emberclaw') / 100) { e.burnT = 180; e.burnBy = by; }
+  if (hasBoon('venom') && Math.random() < bv('venom') / 100) { e.poisonT = Math.max(e.poisonT, 300); e.poisonDmg = Math.max(e.poisonDmg || 0, 1); e.poisonBy = by; }
+  if (hasBoon('chain') && Math.random() < bv('chain') / 100 * (resonance('thunder') ? 2 : 1)) lightning(cxOf(e), cyOf(e), 70, boonLv('chain') + 1, Math.max(2, Math.round(dmg * 0.6)), by, e);
 }
 // 번개: (x, y) 근처 적 n명에게 피해
 function lightning(x, y, range, n, dmg, by, skip) {
@@ -345,13 +376,13 @@ function rogueOnKill(e, by) {
     const r = resonance('fire') ? 39 : 26;
     for (let a = 0; a < 12; a++) world.parts.push({ x: cx, y: cy, vx: Math.cos(a / 12 * Math.PI * 2) * r / 14, vy: Math.sin(a / 12 * Math.PI * 2) * r / 14, life: 14, max: 14, color: '#ff8a4a', size: 2, grav: 0 });
     procLock = true;
-    for (const o of world.enemies) if (!o.dead && o !== e && o.spawnT <= 0 && Math.hypot(cxOf(o) - cx, cyOf(o) - cy) < r) hurtEnemy(o, 3, Math.sign(cxOf(o) - cx) || 1, false, by, 0.5);
+    for (const o of world.enemies) if (!o.dead && o !== e && o.spawnT <= 0 && Math.hypot(cxOf(o) - cx, cyOf(o) - cy) < r) hurtEnemy(o, bv('blastcore'), Math.sign(cxOf(o) - cx) || 1, false, by, 0.5);
     procLock = false;
   }
-  if (hasBoon('plague') && e.poisonT > 0) for (const o of world.enemies) if (!o.dead && o !== e && Math.hypot(cxOf(o) - cx, cyOf(o) - cy) < 44) { o.poisonT = Math.max(o.poisonT, 240); o.poisonDmg = Math.max(o.poisonDmg || 0, 1); o.poisonBy = by; }
-  if (hasBoon('goldhand')) { const g = 2 * world.goldMul; save.gold = (save.gold || 0) + g; popText(cx, e.y - 10, `+${g}G`, '#ffd84a', 6); }
-  if (hasBoon('lucky') && e.elite) { save.hwan += 2; popText(cx, e.y - 16, '흑수환 +2', '#c89aff', 6); }
-  if (hasBoon('soul') && isHeuksu(by) && by.down <= 0) by.hp = Math.min(by.maxHp, by.hp + 2);
+  if (hasBoon('goldhand')) { const g = bv('goldhand') * world.goldMul; save.gold = (save.gold || 0) + g; popText(cx, e.y - 10, `+${g}G`, '#ffd84a', 6); }
+  if (hasBoon('bounty') && (e.elite || e.mb)) { const g = bv('bounty'), n = boonLv('bounty') + 1; save.gold = (save.gold || 0) + g; save.hwan += n; popText(cx, e.y - 16, `현상금 골드 +${g} · 흑수환 +${n}`, '#ffd84a', 6); }
+  if (hasBoon('soul') && isHeuksu(by) && by.down <= 0) by.hp = Math.min(by.maxHp, by.hp + bv('soul'));
+  addCombo(e);                                                      // 연속 처치
   // 정예 변이
   if (e.elite === 'split') spawnAt([Math.floor(cx / T), Math.floor((e.y + e.h) / T) - 1], ['slime', 'slime']);
   if (e.elite === 'volatile') {
@@ -407,16 +438,20 @@ ENEMY_AI.goblin = goblinAI;
 function onHeroDash() {
   if (resonance('thunder')) lightning(cxOf(katsu), cyOf(katsu), 80, 2, 3, null, null);
 }
-// 아슬아슬한 회피 성공: 그림자 공명이면 주변 적 기절
+// 아슬아슬한 회피 성공: 잠깐 시간이 느려지고(완벽한 회피) 연속 처치 시간이 다시 채워짐. 그림자 공명이면 주변 적 기절
 function onHeroDodge() {
+  world.slowmo = Math.max(world.slowmo || 0, 36);
+  popText(cxOf(katsu), katsu.y - 14, '완벽한 회피!', '#e0d0ff', 8);
+  sfx.whoosh();
+  if (world.combo && world.combo.t > 0) world.combo.t = COMBO_TIME;
   if (!resonance('shadow')) return;
   for (const o of world.enemies) if (!o.dead && !o.mb && o.type !== 'boss' && Math.hypot(cxOf(o) - cxOf(katsu), cyOf(o) - cyOf(katsu)) < 60) o.stunT = Math.max(o.stunT || 0, 90);
   burst(cxOf(katsu), cyOf(katsu), '#b08aff', 14, 1.8);
 }
 // 불사조 깃털: 쓰러질 때 구역마다 한 번 바로 일어남
 function rogueRevive(h) {
-  if (!hasBoon('phoenix') || h.revived) return false;
-  h.revived = true; h.hp = Math.ceil(h.maxHp / 2);
+  if (!hasBoon('phoenix') || (h.revived || 0) >= bv('phoenix')) return false;
+  h.revived = (h.revived || 0) + 1; h.hp = Math.ceil(h.maxHp / 2);
   burst(cxOf(h), cyOf(h), '#ff9a4a', 18, 2); popText(cxOf(h), h.y - 10, '불사조!', '#ffb04a', 8);
   return true;
 }
@@ -524,7 +559,8 @@ function updateRogue() {
     chatLog('저주받은 상자', '정예를 모두 물리쳤어요! 골드 +50', '#b04aff');
     offerBoons('저주받은 상자의 축복');
   }
-  if (hasBoon('dew') && world.time % 900 === 0 && katsu.hp < katsu.maxHp) { katsu.hp++; popText(cxOf(katsu), katsu.y - 8, '+1', '#7dffa0', 6); }
+  if (hasBoon('dew') && world.time % ((19 - bv('dew') * 2) * 60) === 0 && katsu.hp < katsu.maxHp) { katsu.hp++; popText(cxOf(katsu), katsu.y - 8, '+1', '#7dffa0', 6); }
+  updateFun();                                                       // 연속 처치 · 합 효과 시간
   for (const b of world.bolts || []) b.life--;
   if (world.bolts) world.bolts = world.bolts.filter(b => b.life > 0);
 }
@@ -592,6 +628,7 @@ function drawRogueWorld() {
   if (world.kind !== 'stage') return;
   for (const v of world.events || []) drawEvent(v);
   for (const e of world.enemies) if (e.elite) drawEliteMark(e);
+  drawClashFx();                                                    // 합 불꽃
   for (const b of world.bolts || []) {
     ctx.globalAlpha = b.life / 10;
     const mx = (b.x1 + b.x2) / 2 + rand(-4, 4), my = (b.y1 + b.y2) / 2 + rand(-4, 4);
@@ -602,6 +639,8 @@ function drawRogueWorld() {
 // 화면 오른쪽: 지금 고른 길과 축복 (채팅 중에는 축복 이름까지)
 function drawRogueHud() {
   if (world.kind !== 'stage') return;
+  if (world.slowmo > 0) px(0, 0, W, H, `rgba(150,120,230,${Math.min(0.12, world.slowmo / 250)})`);   // 느린 화면: 보랏빛
+  drawCombo();
   let y = 84;
   if (world.mod) { text(PATHS[world.mod].name, W - 5, y, 6.5, PATHS[world.mod].color, 'right'); y += 9; }
   const b = myBoons();
@@ -614,5 +653,121 @@ function drawRogueHud() {
     text(s, x, y, 6.5, E.color, 'right'); x -= w + 5;
   }
   text('축복', x, y, 6.5, '#e8e0f0', 'right');
-  if (chatOpen) b.forEach((id, i) => { const B = boonById(id); text(`${B.name}: ${B.desc}`, W - 5, y + 10 + i * 8, 5.5, ELEMENTS[B.el].color, 'right'); });
+  if (chatOpen) {                                                    // 채팅 중: 가진 축복과 단계
+    const ids = [...new Set(b)], many = ids.length > 8;
+    ids.forEach((id, i) => { const B = boonById(id), lv = boonLv(id); text(many ? `${B.name} ${lv}단계` : `${B.name} ${lv}단계: ${boonDesc(B, lv)}`, W - 5, y + 10 + i * (many ? 7 : 8), 5.5, ELEMENTS[B.el].color, 'right'); });
+  }
+}
+
+/* ---------- 9. 손맛: 연속 처치 · 합(막아치기) ---------- */
+const COMBO_TIME = 210;                                // 3.5초 안에 다음 적을 쓰러뜨리면 연속 처치가 이어짐
+// 연속 처치 보너스: 1번마다 흑수 피해 +2% (최대 +30%)
+function comboBonus() { const c = world && world.combo; return c && c.t > 0 ? Math.min(0.3, c.n * 0.02) : 0; }
+function addCombo(e) {
+  if (e.escaped) return;
+  const c = world.combo || (world.combo = { n: 0, t: 0, pop: 0 });
+  c.n = c.t > 0 ? c.n + 1 : 1; c.t = COMBO_TIME; c.pop = 10;
+  if (c.n > (save.bestCombo || 0)) save.bestCombo = c.n;
+  if (c.n % 5 === 0) {                                 // 5번마다 골드 보너스
+    const g = c.n * 2;
+    save.gold = (save.gold || 0) + g;
+    popText(cxOf(katsu), katsu.y - 18, `${c.n}연속! 골드 +${g}`, '#ffd84a', 7); sfx.coin();
+  }
+  if (c.n === 10 || c.n === 20 || c.n === 30 || c.n === 50) banner(`${c.n}연속 처치!`);
+}
+function breakCombo() {
+  const c = world && world.combo;
+  if (!c || c.t <= 0) return;
+  if (c.n >= 3) popText(cxOf(katsu), katsu.y - 18, `${c.n}연속 끊김`, '#9a8cb0', 6);
+  c.t = 0; c.n = 0;
+}
+// 합: 주인공 곁(44픽셀 안)의 흑수가 주인공을 노린 적의 공격을 도중에 받아침
+//  흑수마다 5초에 한 번. 막은 적은 튕겨 나가 잠깐 휘청이고, 칼끝이 부딪힌 곳에 불꽃이 튐
+function tryClash(e, dir) {
+  if (!e || e.dead || world.kind !== 'stage' || (world.clashCd || 0) > 0) return false;
+  const K = katsu;
+  let h = null, bd = 44;
+  for (const o of world.heuksu) {
+    if (o.down > 0 || (o.clashCd || 0) > 0 || (world.ride && world.ride.h === o)) continue;
+    const d = Math.hypot(cxOf(o) - cxOf(K), cyOf(o) - cyOf(K));
+    if (d < bd) { bd = d; h = o; }
+  }
+  if (!h) return false;
+  const side = Math.sign(cxOf(e) - cxOf(K)) || -dir || 1;          // 적이 있는 쪽
+  // 흑수가 주인공 앞(적 쪽)으로 뛰어듦 (그 자리가 막혀 있으면 제자리에서 받아침)
+  const nx = cxOf(K) + side * (K.w / 2 + h.w / 2 + 1) - h.w / 2, ny = K.y + K.h - h.h;
+  if (bodyFree(nx, ny, h.w, h.h)) { h.x = nx; h.y = ny; }
+  h.face = side; h.vx = -side * 1.2; h.vy = Math.min(h.vy, -0.8);
+  h.clashCd = 300; h.clashT = 14;
+  world.clashCd = 40;
+  // 적: 튕겨 나가고 하던 공격이 끊김 (보스 · 미니보스는 살짝만 밀림)
+  const big = e.type === 'boss' || !!e.mb;
+  e.vx = side * (big ? 1 : 2.8);
+  if (!big) {
+    e.vy = Math.min(e.vy, -1.6); e.stunT = Math.max(e.stunT || 0, 30); e.wind = 0;
+    e.atkCd = Math.max(e.atkCd || 0, 50);
+    if (e.pat) endPat(e, 70);
+  }
+  K.inv = Math.max(K.inv, 24);
+  // 불꽃: 흑수와 적 사이, 칼이 부딪힌 자리
+  const fx = side > 0 ? Math.min(h.x + h.w + 2, cxOf(e)) : Math.max(h.x - 2, cxOf(e)), fy = cyOf(h) - 1;
+  for (let i = 0; i < 16; i++) world.parts.push({ x: fx, y: fy, vx: rand(-2.6, 2.6) + side * 0.6, vy: rand(-3, -0.3), life: 12 + Math.floor(rand(0, 10)), max: 22, color: pick(['#fff6c8', '#ffd84a', '#ffb04a', '#ffffff']), size: 1, grav: 0.18 });
+  if (!world.clashFx) world.clashFx = [];
+  world.clashFx.push({ x: fx, y: fy, hx: cxOf(h), hy: cyOf(h), side, t: 12 });
+  popText(fx, fy - 10, pick(['챙!', '캉!', '합!']), '#fff6c8', 8);
+  world.hitStop = Math.max(world.hitStop || 0, 4); world.shake = Math.max(world.shake, 2);
+  clashSound();
+  if (Math.random() < 0.4) say(h, pick(['어딜!', '제가 막겠습니다!', '물러서라!', `${HERO}에게 손대지 마!`]));
+  return true;
+}
+// 쇠끼리 부딪히는 소리 (챙!)
+function clashSound() {
+  if (!audio.sfxOn) return;
+  audio.tone(2200, 0.09, { type: 'square', vol: 0.025, slide: -700 });
+  audio.tone(3100, 0.14, { type: 'triangle', vol: 0.03, slide: -400 });
+  audio.noise(0.06, { vol: 0.06, freq: 4000, filter: 'highpass' });
+}
+// 매 프레임: 연속 처치 시간, 합 대기시간과 불꽃 효과
+function updateFun() {
+  const c = world.combo;
+  if (c && c.t > 0) { c.t--; if (c.pop > 0) c.pop--; if (c.t === 0) c.n = 0; }
+  if (world.clashCd > 0) world.clashCd--;
+  for (const h of world.heuksu) { if (h.clashCd > 0) h.clashCd--; if (h.clashT > 0) h.clashT--; }
+  if (world.clashFx) { for (const f of world.clashFx) f.t--; world.clashFx = world.clashFx.filter(f => f.t > 0); }
+}
+// 합 불꽃 그리기 (게임 세상 좌표): 반짝이는 십자 + 흑수가 휘두른 반달 궤적
+function drawClashFx() {
+  for (const f of world.clashFx || []) {
+    const age = 12 - f.t, a = f.t / 12;
+    // 1) 부딪힌 순간의 하얀 번쩍임 (처음 4프레임)
+    if (age < 4) { ctx.globalAlpha = 0.85 - age * 0.2; vCircle('#ffffff', f.x, f.y, 3 + age * 1.6); }
+    // 2) 반짝이는 십자 별 (점점 커지며 사라짐)
+    const r = 5 + age * 1.1, r2 = r * 0.55;
+    ctx.globalAlpha = a;
+    vLine('#fff6c8', 1.4, [f.x - r, f.y, f.x + r, f.y]);
+    vLine('#fff6c8', 1.4, [f.x, f.y - r, f.x, f.y + r]);
+    vLine('#ffd84a', 1, [f.x - r2, f.y - r2, f.x + r2, f.y + r2]);
+    vLine('#ffd84a', 1, [f.x - r2, f.y + r2, f.x + r2, f.y - r2]);
+    // 3) 흑수가 휘두른 반달 궤적 (적 쪽으로)
+    const mid = f.side > 0 ? 0 : Math.PI, open = Math.min(1, 0.45 + age * 0.12);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 3; ctx.globalAlpha = a * 0.5;
+    ctx.beginPath(); ctx.arc(f.hx, f.hy, 11, mid - 1.2 * open, mid + 1.2 * open); ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.3; ctx.globalAlpha = a;
+    ctx.beginPath(); ctx.arc(f.hx, f.hy, 11, mid - 1.2 * open, mid + 1.2 * open); ctx.stroke();
+    ctx.lineCap = 'butt';
+    ctx.globalAlpha = 1;
+  }
+}
+// 연속 처치 표시: 왼쪽, 흑수 목록 아래
+function drawCombo() {
+  const c = world.combo;
+  if (!c || c.t <= 0 || c.n < 2 || chatOpen) return;
+  const rows = Math.min(6, world.heuksu.length), y = 25 + rows * 9 + 4;
+  const size = 9 + (c.pop > 0 ? c.pop * 0.25 : 0);
+  ctx.globalAlpha = Math.min(1, c.t / 40);
+  text(`${c.n} 연속`, 5, y, size, c.n >= 10 ? '#ff9a4a' : '#ffe066', 'left');
+  text(`흑수 피해 +${Math.round(comboBonus() * 100)}%`, 5, y + 12, 6, '#e8d8b0', 'left');
+  px(5, y + 20, 40, 2, '#120c18'); px(5, y + 20, Math.round(40 * c.t / COMBO_TIME), 2, '#ffd84a');
+  ctx.globalAlpha = 1;
 }

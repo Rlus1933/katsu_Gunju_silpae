@@ -8,7 +8,7 @@
 const W = 320;          // 게임 화면 가로 픽셀
 const H = 180;          // 게임 화면 세로 픽셀
 const T = 8;            // 타일(맵 한 칸) 크기
-const SCALE = 3;        // 실제 캔버스 배율
+let SCALE = 3;          // 실제 캔버스 배율 (화면 크기에 맞춰 game.js의 fitCanvas가 바꿈)
 const GRAVITY = 0.28;   // 중력
 const FONT = "'Do Hyeon', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
 

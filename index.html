@@ -1,3 +1,6 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>흑수와 대관원으로</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -28,14 +31,16 @@
     padding-right: max(16px, env(safe-area-inset-right, 0px));
     padding-block: 12px 24px;
   }
-  .wrap { max-width: 960px; margin-inline: auto; display: flex; flex-direction: column; gap: 12px; }
+  /* 게임 영역: 창 높이에 맞춰 16:9 화면이 최대한 크게 (머리글 · 여백 약 96px을 뺀 높이 기준) */
+  body { margin: 0; height: auto; min-height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; }
+  .wrap { width: 100%; max-width: max(320px, calc((100dvh - 100px) * 16 / 9)); margin-inline: auto; display: flex; flex-direction: column; gap: 12px; }
   header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   h1 { font-family: var(--font-display); font-weight: 400; font-size: 1.6rem; margin: 0; color: var(--gold); text-wrap: balance; }
   h1 small { color: var(--dim); font-size: 0.9rem; margin-left: 6px; }
   .ver { color: var(--dim); font-size: 0.8rem; }
 
   /* 게임 화면 (16:9) — 화면 높이에 맞춰 너무 커지지 않게 */
-  .stage { position: relative; width: 100%; max-width: max(320px, min(960px, calc((100dvh - 210px) * 16 / 9))); margin-inline: auto; }
+  .stage { position: relative; width: 100%; margin-inline: auto; }
   canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; image-rendering: pixelated; background: #000; border-radius: 4px; touch-action: manipulation; }
 
   /* 채팅 기록: 게임 화면 왼쪽 아래에 겹쳐 보임 */
@@ -126,7 +131,10 @@
   }
   .touch button.on { background: #3a2a4e; border-color: var(--gold); }
   .touch #chatBtn { border-color: var(--jin); color: #ffd0c8; }
-  @media (hover: none) and (pointer: coarse) { .touch { display: flex; } }
+  @media (hover: none) and (pointer: coarse) {
+    .touch { display: flex; }
+    .wrap { max-width: max(320px, calc((100dvh - 190px) * 16 / 9)); }   /* 휴대폰: 아래 조작 버튼 자리만큼 줄임 */
+  }
 
   /* 도움말 창 (메뉴 → 도움말) */
   #helpPanel {
@@ -357,8 +365,17 @@
             <dt>휴식의 길</dt><dd>지금 모두 체력 회복</dd>
             <dt>광기의 길</dt><dd>적이 사나워지는 대신 지금 축복 2개</dd>
           </dl>
-          <h3>축복 (라운드가 끝나면 사라짐)</h3>
-          <p>화염 · 독 · 번개 · 그림자 · 황금 · 생명, 6가지 속성의 축복 18종. <b>같은 속성 2개</b>를 모으면 <b>공명</b> 효과가 켜져요. 이미 가진 속성의 축복이 더 잘 나와요.</p>
+          <h3>축복 (한 번 고르면 끝까지 쌓여요)</h3>
+          <p>화염 · 독 · 번개 · 그림자 · 황금 · 생명, 6가지 속성의 축복 19종. 고른 축복은 <b>다음 라운드에도 계속 남아요.</b> <b>같은 축복을 또 고르면 강해져요</b> (최대 3단계). 서로 다른 축복을 <b>같은 속성으로 2종류</b> 모으면 <b>공명</b> 효과가 켜져요.</p>
+          <dl class="keys">
+            <dt>화염</dt><dd>흑수 공격력 · 화상 · 쓰러질 때 폭발</dd>
+            <dt>독</dt><dd>중독 · 상태 이상 적에게 피해 증가 · 주인공 공격 막기</dd>
+            <dt>번개</dt><dd>흑수 공격 속도 · 주인공 이동/회피 · 연쇄 번개</dd>
+            <dt>그림자</dt><dd>치명타(피해 2배) · 회피 무적 시간 · 처치 시 흑수 회복</dd>
+            <dt>황금</dt><dd>처치 골드 · 상점 할인 · 정예 현상금</dd>
+            <dt>생명</dt><dd>주인공 최대 체력 · 흑수 최대 체력 · 회복 · 부활</dd>
+          </dl>
+          <p>축복은 축복의 길 · 광기의 길 · 기연, 그리고 <b>미니보스를 쓰러뜨릴 때마다</b> 얻어요.</p>
           <p class="note">채팅창을 열면 화면 오른쪽에 지금 가진 축복이 모두 보여요.</p>
           <h3>기연 (가까이 가서 <kbd>E</kbd>)</h3>
           <ul>
@@ -380,7 +397,10 @@
           <ul>
             <li>적은 머리 위에 <b>붉은 !</b>가 뜨고 빨갛게 번쩍이며 <b>준비 동작</b>을 한 뒤 특수 공격을 해요. 돌진 경로 · 조준선 · 떨어질 곳은 <b>붉게 표시</b>돼요.</li>
             <li>특수 공격은 주로 <b>주인공</b>을 노리고, 흑수는 투사체를 막아 주지 않아요. 직접 피하세요!</li>
-            <li><kbd>Shift</kbd> / <kbd>C</kbd> <b>회피</b>: 짧게 미끄러지는 동안 어떤 공격도 맞지 않아요.</li>
+            <li>적의 몸에 <b>닿기만 해서는 다치지 않아요.</b> 아래의 특수 공격에 맞을 때만 다쳐요.</li>
+            <li><kbd>Shift</kbd> / <kbd>C</kbd> <b>회피</b>: 짧게 미끄러지는 동안 어떤 공격도 맞지 않아요. 공격을 아슬아슬하게 피하면 <b>완벽한 회피</b> — 잠깐 시간이 느려져요.</li>
+            <li><b>합</b>: 주인공 곁에 흑수가 있으면, 적이 주인공에게 달려들 때 흑수가 앞으로 뛰어들어 <b>받아쳐요</b> (불꽃이 튀고 적이 튕겨 나감). 흑수마다 5초에 한 번.</li>
+            <li><b>연속 처치</b>: 3.5초 안에 적을 연달아 쓰러뜨리면 연속 수가 올라가요. 1번마다 흑수 피해 +2% (최대 +30%), 5번마다 골드 보너스. 주인공이 맞으면 끊겨요.</li>
           </ul>
           <dl class="keys">
             <dt>슬라임</dt><dd>산성 침 (떨어진 곳에 산성 웅덩이)</dd>

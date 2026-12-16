@@ -9,6 +9,14 @@ const canvas = document.getElementById('game');
 canvas.width = W * SCALE;
 canvas.height = H * SCALE;
 const ctx = canvas.getContext('2d');
+// 화면에 보이는 크기에 맞춰 캔버스의 실제 해상도를 바꿈 (크게 띄워도 글자가 뭉개지지 않게)
+function fitCanvas() {
+  const r = canvas.getBoundingClientRect();
+  if (!r.width) return;
+  const want = Math.max(2, Math.min(8, Math.ceil(r.width * (window.devicePixelRatio || 1) / W)));
+  if (want !== SCALE) { SCALE = want; canvas.width = W * SCALE; canvas.height = H * SCALE; }
+}
+window.addEventListener('resize', fitCanvas);
 
 /* ---------- 2. 작은 도우미 함수 ---------- */
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -799,7 +807,9 @@ function hurtEnemy(e, dmg, dir, weak, by, knock = 1) {
   e.vx = dir * (heavy ? 0.6 : 1.8) * knock;
   if (!ENEMY[e.type].fly && !heavy) e.vy = Math.min(e.vy, -1.2);
   if (!e.aggro) aggroGroup(e);
-  popText(cxOf(e), e.y - 4, weak ? `${dmg}!` : String(dmg), weak ? '#ffb04a' : '#ffe9a8', weak ? 8 : 7);
+  const crit = e.critHit; e.critHit = false;                   // 축복 「급소 찌르기」 치명타
+  if (crit) { popText(cxOf(e), e.y - 8, `치명 ${dmg}!`, '#ff6a5a', 9); world.hitStop = Math.max(world.hitStop || 0, 3); burst(cxOf(e), cyOf(e), '#ff6a5a', 6, 2); }
+  else popText(cxOf(e), e.y - 4, weak ? `${dmg}!` : String(dmg), weak ? '#ffb04a' : '#ffe9a8', weak ? 8 : 7);
   burst(cxOf(e), cyOf(e), weak ? '#ffb04a' : '#fff6d8', 4, 1.5);
   weak ? sfx.weak() : sfx.hit();
   if (e.hp <= 0) killEnemy(e, by);
@@ -813,6 +823,7 @@ function killEnemy(e, by) {
   save.kills++;
   world.shake = Math.max(world.shake, 3);
   const elite = enemyTags(e).includes('elite');
+  if (elite || e.elite) world.hitStop = Math.max(world.hitStop || 0, 6);    // 강한 적을 쓰러뜨리면 잠깐 멈칫 (타격감)
   if (by) {
     by.kills++; world.killsBy[by.id] = (world.killsBy[by.id] || 0) + 1;
     gainXp(by, elite ? 5 : 1);
@@ -828,7 +839,9 @@ function killEnemy(e, by) {
   if (e.mb) {                                                  // 미니보스를 쓰러뜨리면 라운드 클리어
     world.mbDone = true;
     chatLog('안내', `미니보스 「${e.mb.def.name}」을(를) 쓰러뜨렸어요!`, '#ffe066');
+    world.hitStop = 14; world.slowmo = 50; world.shake = 8;
     winStage();
+    offerBoons('미니보스 격파 보상 — 축복을 하나 고르세요');      // 보상 축복 (고른 뒤 남은 보상을 주움)
   }
 }
 // 흑수 경험치: 레벨이 오르면 능력치를 다시 계산
@@ -851,19 +864,22 @@ function aggroGroup(e) {
   if (e.group >= 0) world.enemies.forEach(o => { if (o.group === e.group) o.aggro = true; });
 }
 // 주인공이 피해를 받음
-function hurtKatsu(dmg, dir) {
+// src: 근접 공격을 한 적 (있으면 곁의 흑수가 「합」으로 막을 수 있음)
+function hurtKatsu(dmg, dir, src) {
   const K = katsu;
   if (K.dodge > 0 && !world.dying && !world.won) {               // 회피 중: 피해 없음
     if (!K.dodgeShown) { K.dodgeShown = 20; popText(cxOf(K), K.y - 6, '회피!', '#c8b8ff', 7); onHeroDodge(); }
     return;
   }
   if (K.inv > 0 || world.dying || world.won) return;
+  if (src && tryClash(src, dir)) return;                         // 곁의 흑수가 적의 공격을 받아침 (합)
   if (rogueBlockHit()) { K.inv = 30; popText(cxOf(K), K.y - 6, '막았다!', '#7ad86a'); return; }
   if (hasItem('charm') && Math.random() < 0.3) { popText(cxOf(K), K.y - 6, '막았다!', '#9ad8ff'); K.inv = 30; return; }
   if (K.shield) { K.shield = false; K.inv = 40; popText(cxOf(K), K.y - 6, '여의주가 막았다!', '#ffd84a'); burst(cxOf(K), cyOf(K), '#ffd84a', 10, 1.4); return; }
   const sul = world.heuksu.find(h => h.id === 'sul' && h.down <= 0 && Math.hypot(cxOf(h) - cxOf(K), cyOf(h) - cyOf(K)) < 30);
   if (sul && Math.random() < 0.6) { K.inv = 40; hurtHeuksu(sul, dmg, dir); say(sul, '컹! 제가 맞을게요!'); return; }
   K.hp -= dmg; K.inv = 60;
+  breakCombo();                                                  // 맞으면 연속 처치가 끊김
   K.vx = dir * 2.2; K.vy = -2;
   world.shake = 6;
   sfx.hurt();
@@ -872,7 +888,7 @@ function hurtKatsu(dmg, dir) {
   if (K.hp <= 0) { K.hp = 0; world.dying = 90; chatLog('안내', '{이름가} 쓰러졌습니다...', '#ff9a9a'); }
 }
 function hurtHeuksu(h, dmg, dir) {
-  if (h.down > 0) return;
+  if (h.down > 0 || h.clashT > 0) return;                        // 합을 겨루는 순간에는 안 맞음
   dmg = Math.max(1, Math.round(dmg * h.st.armor));
   h.hp -= dmg; h.hurtT = 8;
   h.vx = dir * 1.6; h.vy = -1.5;
@@ -1959,7 +1975,7 @@ function enemyStrike(e, tgt) {
   const reach = { x: e.x - 5, y: e.y - 4, w: e.w + 10, h: e.h + 8 };
   const dmg = (e.stats || ENEMY[e.type]).dmg;
   const dir = e.face;
-  if (overlap(reach, katsu)) hurtKatsu(dmg, dir);
+  // 주인공은 몸에 닿거나 평타에 맞지 않음 — 적마다 정해진 특수 공격(patterns.js)으로만 피해를 입음
   for (const h of world.heuksu) if (h.down <= 0 && overlap(reach, h)) hurtHeuksu(h, dmg + 1, dir);
   void tgt;
 }
@@ -2083,15 +2099,15 @@ const ENEMY_AI = {
         break;
       case 'charge':
         e.vx = e.face * (phase === 3 ? 3.8 : 3);
-        if (e.t <= 0 || e.hitWall) { e.state = 'idle'; e.t = 60; e.vx = 0; world.shake = 4; }
+        if (!e.chargeHit && overlap(e, K)) { e.chargeHit = true; hurtKatsu(2, e.face, e); }   // 돌진 패턴에 부딪히면 피해 (돌진 한 번에 한 번)
+        if (e.t <= 0 || e.hitWall) { e.state = 'idle'; e.t = 60; e.vx = 0; world.shake = 4; e.chargeHit = false; }
         break;
       case 'summon':
         e.vx *= 0.8;
         if (e.t <= 0) { e.state = 'idle'; e.t = 60; }
         break;
     }
-    // 몸으로 부딪히면 피해
-    if (overlap(e, K)) hurtKatsu(2, Math.sign(cxOf(K) - cxOf(e)) || 1);
+    // 보스 몸에 닿아도 주인공은 피해 없음 (돌진 · 내려찍기 · 탄막 같은 패턴으로만 피해)
     for (const h of world.heuksu) if (h.down <= 0 && overlap(e, h) && e.atkCd <= 0) { hurtHeuksu(h, 3, Math.sign(cxOf(h) - cxOf(e)) || 1); e.atkCd = 30; }
     void dx; void dy; void tgt; void d;
   },
@@ -2170,7 +2186,7 @@ function openChest(c, by) {
   if (hasRelic('mapfrag')) { save.hwan += 3; popText(cxOf(c), c.y - 18, '흑수환 +3', '#c89aff', 6); }
   // 유물: 아직 없는 것 중 하나 (탐험 구역 상자에서 더 잘 나옴)
   const left = RELICS.filter(r2 => !hasRelic(r2.id));
-  if (left.length && Math.random() < (world.final ? 0.15 : 0.3) * (hasBoon('lucky') ? 2 : 1)) {
+  if (left.length && Math.random() < (world.final ? 0.15 : 0.3)) {
     const R = pick(left);
     save.relics.push(R.id);
     if (R.id === 'jade') { katsu.maxHp = katsuMaxHp(); katsu.hp += 3; }
@@ -2720,12 +2736,12 @@ function openShopCat(cat) {
     const owners = gear ? save.team.filter(h => slotOf(i)[h] === i.id).length : 0;
     return {
       icon: i.kind === 'gift' ? null : i.id === 'hwanpack' ? 'hwan' : i.id,
-      label: `${i.name}  (골드 ${i.price})`,
+      label: `${i.name}  (골드 ${shopPrice(i.price)})`,
       sub: i.desc + (gear && owners ? ` · 장착 ${owners}/${save.team.length}` : '') + (i.kind === 'gift' && save.gifts[i.id] ? ` · 가진 개수 ${save.gifts[i.id]}` : ''),
       act: () => {
-        if ((save.gold || 0) < i.price) { toast('골드가 모자라요.', '#ff9a9a'); return; }
+        if ((save.gold || 0) < shopPrice(i.price)) { toast('골드가 모자라요.', '#ff9a9a'); return; }
         if (gear || i.kind === 'xp' || i.kind === 'htonic') { openEquipMenu(i); return; }
-        save.gold -= i.price; sfx.coin();
+        save.gold -= shopPrice(i.price); sfx.coin();
         if (i.kind === 'katsu') { save.items.push(i.id); toast(`${i.name}을(를) 샀어요.`); }
         if (i.kind === 'gift') { save.gifts[i.id] = (save.gifts[i.id] || 0) + 1; toast(`${i.name}을(를) 샀어요. 진에게 줄 수 있어요.`); }
         if (i.kind === 'tonic') { save.tonic = (save.tonic || 0) + 1; toast(`보약을 마셨어요. 최대 체력 +2 (${save.tonic}/3)`); }
@@ -2751,15 +2767,15 @@ function openEquipMenu(item) {
     return cur ? `지금 ${slotName}: ${cur.name} (${cur.desc})` : `${slotName} 없음`;
   };
   openMenu({
-    title: `${item.name}  (골드 ${item.price})`, sub: gear ? `누구에게 장착할까요? 원래 ${slotName}는 버려져요` : '누구에게 쓸까요?',
+    title: `${item.name}  (골드 ${shopPrice(item.price)})`, sub: gear ? `누구에게 장착할까요? 원래 ${slotName}는 버려져요` : '누구에게 쓸까요?',
     items: save.team.map(id => ({
       label: heuksuName(id), sub: lines(id), color: HEUKSU[id].accent,
       disabled: (gear && slotOf(item)[id] === item.id) || (item.kind === 'htonic' && ((save.htonic || {})[id] || 0) >= 3),
       act: () => {
         if (gear && slotOf(item)[id] === item.id) { toast('이미 같은 물건을 장착하고 있어요.', '#ff9a9a'); return; }   // 같은 흑수 중복 장착 막기
         if (item.kind === 'htonic' && ((save.htonic || {})[id] || 0) >= 3) { toast('이 흑수는 보약을 이미 3번 먹었어요.', '#ff9a9a'); return; }
-        if ((save.gold || 0) < item.price) { toast('골드가 모자라요.', '#ff9a9a'); return; }
-        save.gold -= item.price; sfx.coin();
+        if ((save.gold || 0) < shopPrice(item.price)) { toast('골드가 모자라요.', '#ff9a9a'); return; }
+        save.gold -= shopPrice(item.price); sfx.coin();
         if (gear) { slotOf(item)[id] = item.id; toast(`${heuksuName(id)}에게 ${item.name}을(를) 장착했어요.`); }
         if (item.kind === 'xp') { const h = world.heuksu.find(q => q.id === id) || { id, x: 0, y: 0, w: 0, h: 0 }; gainXp(h, 8); toast(`${heuksuName(id)}의 경험치 +8 (Lv${heuksuLevel(id)})`); }
         if (item.kind === 'htonic') { if (!save.htonic) save.htonic = {}; save.htonic[id] = (save.htonic[id] || 0) + 1; toast(`${heuksuName(id)}의 최대 체력 +3 (${save.htonic[id]}/3)`); }
@@ -3316,6 +3332,8 @@ function update() {
   if (input.pressed('pause')) paused = !paused;
   if (paused) return;
   if (chatOpen && (++slow % 5 !== 0)) return;   // 채팅 중에는 시간이 1/5로 느려짐
+  if (world.hitStop > 0) { world.hitStop--; return; }                    // 강한 타격: 아주 잠깐 멈춤
+  if (world.slowmo > 0 && (world.slowmo--) % 3 !== 0) return;            // 완벽한 회피 등: 1/3 속도
   if (world.banner && --world.banner.t <= 0) world.banner = null;
   if (world.shake > 0) world.shake = Math.max(0, world.shake - 0.5);
   if (world.dying > 0) { updateParticles(); if (--world.dying === 0) gameOver(); return; }
@@ -4373,6 +4391,8 @@ function loop(now) {
 // 페이지가 새 버전으로 바뀌어도 저장된 진행 상황에서 이어서 시작
 function boot(data) {
   if (data && data.save) { save = Object.assign(defaultSave(), data.save); setHero(save.name); if (save.inHub) buildHub(); else startIntro(); }
+  fitCanvas();                                                    // 화면 크기에 맞는 해상도로
+  if (window.ResizeObserver) new ResizeObserver(fitCanvas).observe(canvas);
   last = performance.now();
   requestAnimationFrame(loop);
 }
